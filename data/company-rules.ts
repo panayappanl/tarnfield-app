@@ -6,8 +6,17 @@ export type Suggestion = "quote" | "decline" | "refer";
 // What happens when a rule matches.
 export type RuleOutcome = Suggestion | "ask-broker";
 
+export type RuleId =
+  | "required-details"
+  | "declined-business"
+  | "other-business"
+  | "high-total-value"
+  | "too-many-claims"
+  | "old-building"
+  | "accepted-business";
+
 export type CompanyRule = {
-  id: string;
+  id: RuleId;
   title: string;
   description: string;
   outcome: RuleOutcome;
@@ -16,6 +25,7 @@ export type CompanyRule = {
 // The values the rules use.
 export const acceptedBusinesses = ["printing", "furniture", "hotels", "offices"];
 export const declinedBusinesses = ["cold storage", "fireworks"];
+export const businessTypes = [...acceptedBusinesses, ...declinedBusinesses, "other"];
 export const maxTotalValue = 25_000_000; // US dollars
 export const maxClaims = 3;
 export const claimsPeriodYears = 5;
@@ -27,10 +37,10 @@ export const requiredRequestDetails = [
   "business type",
   "claims history",
   "start date",
-];
+] as const;
 
 // Details needed for every building.
-export const requiredBuildingDetails = ["address", "value", "year built"];
+export const requiredBuildingDetails = ["address", "value", "year built"] as const;
 
 // If several rules match, the one earliest in this list wins.
 // "ask-broker" is first because missing details must be sorted out before anything else.

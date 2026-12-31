@@ -8,7 +8,7 @@ papers, find missing details, check company rules and suggest quote,
 decline or refer. A human always makes the final decision. The app saves
 the full history.
 
-Tools: Next.js, TypeScript, Vercel AI SDK, Claude API, Neon, Vercel.
+Tools: Next.js, TypeScript, Vercel AI SDK, Google Gemini API, Neon, Vercel.
 
 ## Rules
 

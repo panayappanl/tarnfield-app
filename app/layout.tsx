@@ -1,9 +1,13 @@
+import Box from "@mui/material/Box";
+import Container from "@mui/material/Container";
+import Typography from "@mui/material/Typography";
+import { AppRouterCacheProvider } from "@mui/material-nextjs/v16-appRouter";
 import type { Metadata } from "next";
-import { Geist } from "next/font/google";
-import "./globals.css";
+import { Roboto } from "next/font/google";
+import { AppTheme } from "./theme";
 import { TopBar } from "./ui/top-bar";
 
-const geist = Geist({ variable: "--font-geist", subsets: ["latin"] });
+const roboto = Roboto({ variable: "--font-roboto", subsets: ["latin"], weight: ["400", "500", "700"] });
 
 export const metadata: Metadata = {
   title: "Tarnfield Submissions",
@@ -12,10 +16,21 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${geist.variable} h-full antialiased`}>
-      <body className="flex min-h-full flex-col bg-slate-50 font-sans text-slate-900 print:bg-white">
-        <TopBar />
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 print:max-w-none print:p-0 print:pt-4">{children}</main>
+    <html lang="en" className={roboto.variable}>
+      <body>
+        <AppRouterCacheProvider>
+          <AppTheme>
+            <Box sx={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
+              <TopBar />
+              <Container component="main" maxWidth="md" sx={{ flex: 1, py: 4 }}>
+                {children}
+              </Container>
+              <Typography component="footer" variant="body2" align="center" sx={{ p: 2, color: "text.secondary" }}>
+                Demo: sample data and stand-in systems. Do not upload real customer papers.
+              </Typography>
+            </Box>
+          </AppTheme>
+        </AppRouterCacheProvider>
       </body>
     </html>
   );

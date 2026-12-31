@@ -1,12 +1,9 @@
-// Adds one sample to the database as a new request, with its email and papers.
-// Used by the "Load fresh samples" button, and by db-seed.ts and test-delmar.ts.
+// Adds the Delmar example to the database as a new request, with its email and papers.
+// Used by the "Add the example" button, and by db-seed.ts and test-delmar.ts.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Client } from "@neondatabase/serverless";
-
-export const samples = ["delmar-print-works", "tolland-furniture", "orrin-cold-storage", "benning-hotels"] as const;
-export type Sample = (typeof samples)[number];
 
 // Only these files are stored, together with email.json.
 const papers = [
@@ -16,11 +13,11 @@ const papers = [
   { name: "covering-note.pdf", type: "application/pdf" },
 ];
 
-// Without a date, the request arrives on the date in the sample email.
-export async function addSample(client: Client, sample: Sample, receivedAt?: Date): Promise<number> {
-  const folder = join(process.cwd(), "data", "samples", sample);
+// The request arrives now, as if the broker had just emailed it.
+export async function addDelmar(client: Client): Promise<number> {
+  const folder = join(process.cwd(), "data", "samples", "delmar-print-works");
   const email = JSON.parse(readFileSync(`${folder}/email.json`, "utf8"));
-  const date = receivedAt ?? email.date;
+  const date = new Date();
 
   // The company stays empty, because the reader agent has to find it.
   const { rows } = await client.query(

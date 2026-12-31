@@ -41,6 +41,7 @@ export type RequestPageData = {
   problems: Problem[];
   draft: BrokerEmail | null;
   sentEmail: Message | null; // the email sent about the latest results
+  unreadReply: Message | null; // the broker's reply, until AI has read it
   advice: Advice | null; // null until every required detail is known
   rules: RuleResult[];
   decisions: SavedDecision[]; // oldest first
@@ -108,6 +109,10 @@ export async function getRequestPage(id: number): Promise<RequestPageData | null
     ({ direction, created_at }) => direction === "to broker" && run && created_at > run.created_at,
   );
 
+  const unreadReply = messages.findLast(
+    ({ direction, created_at }) => direction === "from broker" && run && created_at > run.created_at,
+  );
+
   const policyCopy = policyCopies.find(({ agent_run_id }) => agent_run_id === run?.id);
 
   return {
@@ -129,6 +134,7 @@ export async function getRequestPage(id: number): Promise<RequestPageData | null
     problems: checker?.output.problems ?? [],
     draft: checker?.output.email ?? null,
     sentEmail: sentEmail ? toMessage(sentEmail) : null,
+    unreadReply: unreadReply ? toMessage(unreadReply) : null,
     advice: adviser?.output ?? null,
     rules: rules?.output.rules ?? [],
     decisions: decisions.map((row) => ({

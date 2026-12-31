@@ -1,9 +1,21 @@
 "use client";
 
 // Puts the request page together and runs the actions.
+// The card at the top always shows only the next thing to do.
 
-import Link from "next/link";
-import { useRef, useState, useTransition } from "react";
+import Alert from "@mui/material/Alert";
+import AlertTitle from "@mui/material/AlertTitle";
+import Button from "@mui/material/Button";
+import Card from "@mui/material/Card";
+import CardContent from "@mui/material/CardContent";
+import Stack from "@mui/material/Stack";
+import Step from "@mui/material/Step";
+import StepLabel from "@mui/material/StepLabel";
+import Stepper from "@mui/material/Stepper";
+import Tab from "@mui/material/Tab";
+import Tabs from "@mui/material/Tabs";
+import Typography from "@mui/material/Typography";
+import { useState, useTransition } from "react";
 import {
   addDemoReplyAction,
   correctDetailAction,
@@ -13,30 +25,44 @@ import {
   sendToPolicySystemAction,
   type ActionResult,
 } from "@/app/actions";
-import { Button } from "@/app/ui/button";
-import { StatusBadge } from "@/app/ui/status-badge";
+import NextLink from "@/app/ui/link";
+import { HandOver } from "@/app/ui/person-switch";
+import { RuleList } from "@/app/ui/rule-list";
+import { StatusChip } from "@/app/ui/status-chip";
 import { permissions, type Role } from "@/lib/people";
 import type { RequestPageData } from "@/lib/request-page";
 import { AgentProgress } from "./agent-progress";
 import { BrokerEmail } from "./broker-email";
-import { DecisionArea } from "./decision-area";
+import { Decided } from "./decided";
+import { DecisionForm } from "./decision-form";
 import { Details } from "./details";
-import { PolicySystem } from "./policy-system";
-import { PaperViewer, type Evidence } from "./paper-viewer";
+import { Papers } from "./papers";
+import { SourceDrawer, type Selected } from "./source-drawer";
+
+const steps = ["AI reads the papers", "Ask for missing details", "A person decides", "Save the record"];
+
+// Which step the request is at. 4 means every step is done.
+function getStep({ status, emails, policyCopy }: RequestPageData) {
+  if (status === "waiting for broker") return 1;
+  if (status === "ready for decision" || status === "with senior") return 2;
+  if (status === "decided") return policyCopy ? 4 : 3;
+  return emails.length > 1 ? 1 : 0; // after a reply, the papers are read again
+}
 
 type Action = () => Promise<ActionResult>;
+type TabName = "details" | "papers" | "rules";
 
 export function RequestView({ request, role }: { request: RequestPageData; role: Role }) {
-  const { id, status, runId } = request;
+  const { id, status, runId, details } = request;
   const allowed = permissions[role];
-  const [evidence, setEvidence] = useState<Evidence>({ file: "email.json", quote: null });
+  const [tab, setTab] = useState<TabName>("details");
+  const [selected, setSelected] = useState<Selected | null>(null); // what the side panel shows
   const [isWorking, startWork] = useTransition();
   const [usesAgents, setUsesAgents] = useState(false);
   const [failed, setFailed] = useState<{ message: string; retry: () => void } | null>(null);
-  const viewer = useRef<HTMLDivElement>(null);
 
   // Runs an action on the server. If it fails, "Try again" runs the same action.
-  function run(action: Action, options: { agents: boolean; onDone?: () => void }) {
+  function run(action: Action, options: { agents: boolean }) {
     setFailed(null);
     setUsesAgents(options.agents);
     startWork(async () => {
@@ -47,131 +73,174 @@ export function RequestView({ request, role }: { request: RequestPageData; role:
         message = "The server did not answer. Check your connection and try again.";
       }
       if (message) setFailed({ message, retry: () => run(action, options) });
-      else options.onDone?.();
     });
   }
 
   const prepare = () => run(() => runAgentsAction(id), { agents: true });
 
-  function showEvidence(next: Evidence) {
-    setEvidence(next);
-    // On a phone the papers are above the details, so bring them into view.
-    viewer.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }
-
   const agentsWorking = (isWorking && usesAgents) || (status === "reading" && !request.isStuck);
   const isBusy = isWorking || agentsWorking;
-  const canChange = ["waiting for broker", "ready for decision", "with senior"].includes(status);
+  const canCorrect =
+    allowed.includes("correct details") &&
+    !request.unreadReply && // AI must read the reply first
+    ["waiting for broker", "ready for decision", "with senior"].includes(status);
   const runError =
     status === "failed"
       ? (request.error ?? "Something went wrong.")
       : request.isStuck
         ? "The agents stopped before they were finished."
         : null;
+  const error = failed?.message ?? runError;
+  const canRetry = failed !== null || allowed.includes("run agents");
+
+  function showNextStep() {
+    if (agentsWorking) return <AgentProgress requestId={id} isWaiting={isWorking} />;
+
+    if (status === "new") {
+      return (
+        <>
+          <Typography variant="h2" gutterBottom>
+            Let AI read the papers
+          </Typography>
+          <Typography sx={{ mb: 2 }}>
+            AI reads the email and the attached papers, looks for missing details and checks the company rules. It takes
+            about a minute.
+          </Typography>
+          {allowed.includes("run agents") ? (
+            <Button variant="contained" size="large" onClick={prepare} disabled={isBusy}>
+              Prepare with AI
+            </Button>
+          ) : (
+            <HandOver to="meera" text="Meera, the assistant, does this step." />
+          )}
+        </>
+      );
+    }
+
+    if (status === "waiting for broker" && request.draft) {
+      return (
+        <BrokerEmail
+          key={runId} // a new run starts with its own draft
+          request={request}
+          draft={request.draft}
+          canSend={allowed.includes("email broker")}
+          isBusy={isBusy}
+          onSend={(email) => run(() => sendBrokerEmailAction(id, email), { agents: false })}
+          onAddReply={() => run(() => addDemoReplyAction(id), { agents: false })}
+          onReadReply={prepare}
+        />
+      );
+    }
+
+    if ((status === "ready for decision" || status === "with senior") && request.advice && runId !== null) {
+      return (
+        <DecisionForm
+          key={`${runId} ${status} ${role}`} // a new suggestion, step or person starts with an empty form
+          advice={request.advice}
+          decisions={request.decisions}
+          isWithSenior={status === "with senior"}
+          role={role}
+          isBusy={isBusy}
+          onDecide={(choice, reason) => run(() => decideAction(id, runId, { choice, reason }), { agents: false })}
+        />
+      );
+    }
+
+    if (status === "decided" && runId !== null) {
+      return (
+        <Decided
+          request={request}
+          canSave={allowed.includes("send to policy system")}
+          isBusy={isBusy}
+          onSave={() => run(() => sendToPolicySystemAction(id, runId), { agents: false })}
+        />
+      );
+    }
+    return null;
+  }
+
+  const nextStep = showNextStep();
+  const shownTab = details ? tab : "papers"; // before AI has read them, there are only papers
 
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{request.subject}</h1>
-        <StatusBadge status={status} />
+    <Stack spacing={3}>
+      <div>
+        <Stack direction="row" sx={{ flexWrap: "wrap", alignItems: "center", gap: 1.5 }}>
+          <Typography variant="h1">{request.company ?? request.subject}</Typography>
+          <StatusChip status={status} />
+          <Button component={NextLink} href={`/requests/${id}/history`} sx={{ ml: { sm: "auto" } }}>
+            See full history
+          </Button>
+        </Stack>
+        <Typography sx={{ color: "text.secondary" }}>Sent by {request.broker}</Typography>
       </div>
-      <p className="mt-1 text-slate-600">
-        {request.company ?? "Company not read yet"}, from {request.broker}
-      </p>
-      <Link href={`/requests/${id}/history`} className="mt-2 inline-block text-teal-800 underline underline-offset-2">
-        See full history
-      </Link>
 
-      <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
-        <div ref={viewer} className="min-w-0 scroll-mt-4 lg:sticky lg:top-4">
-          <PaperViewer request={request} evidence={evidence} onSelect={setEvidence} />
-        </div>
+      <Stepper activeStep={getStep(request)} alternativeLabel>
+        {steps.map((label) => (
+          <Step key={label}>
+            <StepLabel>{label}</StepLabel>
+          </Step>
+        ))}
+      </Stepper>
 
-        <div className="min-w-0 space-y-4">
-          {agentsWorking && <AgentProgress requestId={id} isWaiting={isWorking} />}
+      {!isBusy && error && (
+        <Alert
+          severity="error"
+          action={
+            canRetry && (
+              <Button color="inherit" onClick={failed?.retry ?? prepare}>
+                Try again
+              </Button>
+            )
+          }
+        >
+          <AlertTitle>{failed ? "This did not work" : "The agents could not finish"}</AlertTitle>
+          {error}
+        </Alert>
+      )}
 
-          {!isBusy && (failed ?? runError) && (
-            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-900">
-              <p className="font-medium">{failed ? "This did not work" : "The agents could not finish"}</p>
-              <p className="mt-1">{failed?.message ?? runError}</p>
-              {(failed || allowed.includes("run agents")) && (
-                <Button className="mt-3" onClick={failed?.retry ?? prepare}>
-                  Try again
-                </Button>
-              )}
-            </div>
+      {nextStep && (
+        <Card component="section" aria-label="Next step">
+          <CardContent sx={{ p: { xs: 2, sm: 3 } }}>{nextStep}</CardContent>
+        </Card>
+      )}
+
+      <Card component="section" aria-label="Details and papers">
+        <Tabs
+          value={shownTab}
+          onChange={(_, value: TabName) => setTab(value)}
+          variant="scrollable"
+          aria-label="Details and papers"
+          sx={{ borderBottom: 1, borderColor: "divider" }}
+        >
+          {details && <Tab value="details" label="Details" id="tab-details" aria-controls="panel" />}
+          <Tab value="papers" label="Email and papers" id="tab-papers" aria-controls="panel" />
+          {request.rules.length > 0 && <Tab value="rules" label="Company rules" id="tab-rules" aria-controls="panel" />}
+        </Tabs>
+        <CardContent id="panel" role="tabpanel" aria-labelledby={`tab-${shownTab}`} sx={{ p: { xs: 2, sm: 3 } }}>
+          {shownTab === "details" && details && <Details details={details} onSelect={setSelected} />}
+          {shownTab === "papers" && <Papers request={request} onSelect={setSelected} />}
+          {shownTab === "rules" && (
+            <>
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                The app checks every rule. AI only matches the type of business.
+              </Typography>
+              <RuleList rules={request.rules} />
+            </>
           )}
+        </CardContent>
+      </Card>
 
-          {status === "new" && !isBusy && !failed && (
-            <div className="rounded-lg border border-slate-200 bg-white p-5">
-              <h2 className="font-medium">This request has not been prepared yet</h2>
-              <p className="mt-1 text-slate-600">
-                The AI agents read the papers, find missing details and check the company rules. A person always
-                makes the final decision.
-              </p>
-              {allowed.includes("run agents") ? (
-                <Button className="mt-4" onClick={prepare}>
-                  Prepare with AI
-                </Button>
-              ) : (
-                <p className="mt-3 text-slate-600">Your role can only read requests.</p>
-              )}
-            </div>
-          )}
-
-          {request.advice && runId !== null && (
-            <DecisionArea
-              key={`${runId} ${status} ${role}`} // a new suggestion, step or person starts with an empty form
-              advice={request.advice}
-              rules={request.rules}
-              decisions={request.decisions}
-              status={status}
-              role={role}
-              canDecide={allowed.includes("decide")}
-              isBusy={isBusy}
-              onDecide={(choice, reason) =>
-                run(() => decideAction(id, runId, { choice, reason }), { agents: false })
-              }
-            />
-          )}
-
-          {/* A suggestion only exists when no details are missing or in conflict. */}
-          {request.advice && runId !== null && (
-            <PolicySystem
-              copy={request.policyCopy}
-              canSend={allowed.includes("send to policy system")}
-              isBusy={isBusy}
-              onSend={() => run(() => sendToPolicySystemAction(id, runId), { agents: false })}
-            />
-          )}
-
-          {request.details && (
-            <Details
-              details={request.details}
-              problems={request.problems}
-              evidence={evidence}
-              onSelect={showEvidence}
-              canCorrect={canChange && allowed.includes("correct details")}
-              isBusy={isBusy}
-              onCorrect={(input, onDone) => run(() => correctDetailAction(id, input), { agents: true, onDone })}
-            />
-          )}
-
-          {status === "waiting for broker" && request.draft && (
-            <BrokerEmail
-              key={runId} // a new run starts with its own draft
-              broker={request.broker}
-              draft={request.draft}
-              sentEmail={request.sentEmail}
-              canSend={allowed.includes("email broker")}
-              canAddReply={request.isDelmar && allowed.includes("add reply")}
-              isBusy={isBusy}
-              onSend={(email) => run(() => sendBrokerEmailAction(id, email), { agents: false })}
-              onAddReply={() => run(() => addDemoReplyAction(id), { agents: true })}
-            />
-          )}
-        </div>
-      </div>
-    </>
+      <SourceDrawer
+        request={request}
+        selected={selected}
+        canCorrect={canCorrect && !isBusy}
+        onClose={() => setSelected(null)}
+        onCorrect={(input) => {
+          setSelected(null);
+          run(() => correctDetailAction(id, input), { agents: true });
+        }}
+      />
+    </Stack>
   );
 }

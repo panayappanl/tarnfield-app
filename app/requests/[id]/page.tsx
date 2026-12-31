@@ -1,8 +1,11 @@
-// The page for one request: the broker's papers next to the details the AI found.
+// The page for one request: what to do now, and below it the details and papers.
 
-import Link from "next/link";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import Button from "@mui/material/Button";
+import Skeleton from "@mui/material/Skeleton";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import NextLink from "@/app/ui/link";
 import { getRequestPage, parseId } from "@/lib/request-page";
 import { getCurrentPerson } from "@/lib/session";
 import { RequestView } from "./request-view";
@@ -20,10 +23,10 @@ async function RequestContent({ params }: Pick<PageProps<"/requests/[id]">, "par
 export default function RequestPage({ params }: PageProps<"/requests/[id]">) {
   return (
     <>
-      <Link href="/" className="mb-4 inline-block text-teal-800 underline underline-offset-2">
-        Back to inbox
-      </Link>
-      <Suspense fallback={<p className="text-slate-600">Loading request…</p>}>
+      <Button component={NextLink} href="/" startIcon={<ArrowBackIcon />} sx={{ mb: 2 }}>
+        All requests
+      </Button>
+      <Suspense fallback={<Skeleton variant="rounded" height={320} />}>
         <RequestContent params={params} />
       </Suspense>
     </>

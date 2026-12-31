@@ -1,44 +1,88 @@
 // The full history of one request, oldest first. Everyone can read it.
 
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import PersonIcon from "@mui/icons-material/Person";
+import SettingsIcon from "@mui/icons-material/Settings";
+import Accordion from "@mui/material/Accordion";
+import AccordionDetails from "@mui/material/AccordionDetails";
+import AccordionSummary from "@mui/material/AccordionSummary";
+import Button from "@mui/material/Button";
+import Chip, { type ChipProps } from "@mui/material/Chip";
+import Paper from "@mui/material/Paper";
+import Skeleton from "@mui/material/Skeleton";
+import Stack from "@mui/material/Stack";
+import Typography from "@mui/material/Typography";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import NextLink from "@/app/ui/link";
 import { PrintButton } from "@/app/ui/print-button";
-import { StatusBadge } from "@/app/ui/status-badge";
-import { formatDateTime } from "@/lib/format";
+import { StatusChip } from "@/app/ui/status-chip";
+import { choiceLabels, formatDateTime } from "@/lib/format";
 import { getRequestHistory, type DoneBy, type Step } from "@/lib/history-page";
 import { parseId } from "@/lib/request-page";
 import { StepContent } from "./step-content";
 
 export const metadata: Metadata = { title: "Request history - Tarnfield Submissions" };
 
-// The words matter most: colors may be lost in print.
-const doneByStyles: Record<DoneBy, { label: string; badge: string; line: string }> = {
-  ai: { label: "Done by AI", badge: "border-sky-300 bg-sky-100 text-sky-950", line: "border-l-sky-500" },
-  person: { label: "Done by a person", badge: "border-amber-300 bg-amber-100 text-amber-950", line: "border-l-amber-500" },
-  app: { label: "Done by the app, no AI", badge: "border-slate-300 bg-slate-100 text-slate-800", line: "border-l-slate-400" },
+const doneBy: Record<DoneBy, Pick<ChipProps, "label" | "color" | "icon">> = {
+  ai: { label: "AI", color: "primary", icon: <AutoAwesomeIcon /> },
+  person: { label: "Person", color: "warning", icon: <PersonIcon /> },
+  app: { label: "App, no AI", color: "default", icon: <SettingsIcon /> },
 };
 
-function StepCard({ step, requestId }: { step: Step; requestId: number }) {
-  const { label, badge, line } = doneByStyles[step.doneBy];
-  return (
-    <li className={`rounded-lg border border-l-4 border-slate-200 bg-white p-5 print:p-3 ${line}`}>
-      <div className="break-inside-avoid break-after-avoid">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className={`rounded border px-2 py-0.5 text-sm font-medium ${badge}`}>{label}</span>
-          <time dateTime={step.time} className="text-sm text-slate-600">
-            {formatDateTime(step.time)}
-          </time>
-        </div>
-        <h2 className="mt-2 font-medium first-letter:uppercase">{step.title}</h2>
-        <p className="text-sm text-slate-600">
-          <span className="inline-block first-letter:uppercase">{step.name}</span>
-          {step.model && `, using the AI model ${step.model}`}
-        </p>
+// The result of a step in a few words, so most steps do not have to be opened.
+function getResult(step: Step) {
+  if (step.kind === "decision") return choiceLabels[step.choice];
+  if (step.kind === "suggestion") return choiceLabels[step.advice.suggestion];
+  if (step.kind !== "problems") return null;
+  const count = step.problems.length;
+  return count === 0 ? "nothing missing" : `${count} missing or conflicting`;
+}
+
+// Printing opens every step, so the paper copy is complete.
+const openInPrint = {
+  "@media print": {
+    "& .MuiCollapse-root": { height: "auto !important", visibility: "visible !important" },
+    "& .MuiAccordionSummary-expandIconWrapper": { display: "none" },
+  },
+};
+
+function StepRow({ step, requestId }: { step: Step; requestId: number }) {
+  const result = getResult(step);
+  const heading = (
+    <Stack direction={{ xs: "column", sm: "row" }} sx={{ gap: { xs: 1, sm: 2 }, alignItems: { sm: "center" } }}>
+      <Chip size="small" variant="outlined" {...doneBy[step.doneBy]} sx={{ width: 110, flexShrink: 0 }} />
+      <div>
+        <Typography component="div" sx={{ fontWeight: 500, "&::first-letter": { textTransform: "uppercase" } }}>
+          {step.title}
+          {result && `: ${result}`}
+        </Typography>
+        <Typography variant="body2" sx={{ color: "text.secondary", "&::first-letter": { textTransform: "uppercase" } }}>
+          {step.name}
+          {step.model && `, using ${step.model}`}, <time dateTime={step.time}>{formatDateTime(step.time)}</time>
+        </Typography>
       </div>
-      <StepContent step={step} requestId={requestId} />
-    </li>
+    </Stack>
+  );
+
+  // Nothing more to show, so there is nothing to open.
+  if (step.kind === "note" && !step.text) {
+    return (
+      <Paper variant="outlined" square sx={{ px: 2, py: 1.5 }}>
+        {heading}
+      </Paper>
+    );
+  }
+  return (
+    <Accordion variant="outlined" disableGutters>
+      <AccordionSummary expandIcon={<ExpandMoreIcon />}>{heading}</AccordionSummary>
+      <AccordionDetails>
+        <StepContent step={step} requestId={requestId} />
+      </AccordionDetails>
+    </Accordion>
   );
 }
 
@@ -48,37 +92,39 @@ async function History({ params }: Pick<PageProps<"/requests/[id]/history">, "pa
   if (!request) notFound();
 
   return (
-    <>
-      <Link
-        href={`/requests/${request.id}`}
-        className="mb-4 inline-block text-teal-800 underline underline-offset-2 print:hidden"
-      >
-        Back to request
-      </Link>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">History: {request.subject}</h1>
-          <p className="mt-1 text-slate-600">
-            Request {request.id}, {request.company ?? "company not read yet"}, from {request.broker}
-          </p>
-          <p className="mt-2">
-            <StatusBadge status={request.status} />
-          </p>
-        </div>
+    <Stack spacing={3}>
+      <div>
+        <Button
+          component={NextLink}
+          href={`/requests/${request.id}`}
+          startIcon={<ArrowBackIcon />}
+          sx={{ mb: 2, displayPrint: "none" }}
+        >
+          Back to request
+        </Button>
+        <Stack direction="row" sx={{ flexWrap: "wrap", alignItems: "center", gap: 1.5 }}>
+          <Typography variant="h1">History of {request.company ?? request.subject}</Typography>
+          <StatusChip status={request.status} />
+        </Stack>
+        <Typography sx={{ color: "text.secondary" }}>
+          Request {request.id}, sent by {request.broker}. Click a step to see what was used and why.
+        </Typography>
+      </div>
+      <Stack sx={openInPrint}>
+        {request.steps.map((step) => (
+          <StepRow key={step.id} step={step} requestId={request.id} />
+        ))}
+      </Stack>
+      <div>
         <PrintButton />
       </div>
-      <ol className="mt-6 space-y-4">
-        {request.steps.map((step) => (
-          <StepCard key={step.id} step={step} requestId={request.id} />
-        ))}
-      </ol>
-    </>
+    </Stack>
   );
 }
 
 export default function HistoryPage({ params }: PageProps<"/requests/[id]/history">) {
   return (
-    <Suspense fallback={<p className="text-slate-600">Loading history…</p>}>
+    <Suspense fallback={<Skeleton variant="rounded" height={320} />}>
       <History params={params} />
     </Suspense>
   );

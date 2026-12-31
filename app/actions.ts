@@ -9,10 +9,10 @@ import { redirect } from "next/navigation";
 import { people, type Permission, type Person } from "@/lib/people";
 import {
   addBrokerReply,
+  addExample,
   correctDetail,
   createRequest,
   decide,
-  loadSamples,
   runAgents,
   sendBrokerEmail,
   sendToPolicySystem,
@@ -73,16 +73,16 @@ export async function createRequestAction(form: FormData): Promise<ActionResult>
   redirect(`/requests/${id}`); // outside "try", because Next.js redirects by throwing
 }
 
-// Adds new copies of the samples to the inbox.
-export async function loadSamplesAction(): Promise<ActionResult & { delmarId: number | null }> {
+// Adds a new copy of the Delmar example, then opens it.
+export async function addExampleAction(): Promise<ActionResult> {
+  let id: number;
   try {
     const { name } = await requirePermission("add request");
-    const delmarId = await loadSamples(name);
-    refresh();
-    return { error: null, delmarId };
+    id = await addExample(name);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "Something went wrong.", delmarId: null };
+    return { error: error instanceof Error ? error.message : "Something went wrong." };
   }
+  redirect(`/requests/${id}`); // outside "try", because Next.js redirects by throwing
 }
 
 export async function runAgentsAction(requestId: number) {

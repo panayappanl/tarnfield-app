@@ -1,125 +1,116 @@
-// The home page: an inbox with all requests, filtered by status.
+// The home page: the requests from brokers. The ones waiting for you come first.
 
-import Link from "next/link";
+import AddIcon from "@mui/icons-material/Add";
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import Card from "@mui/material/Card";
+import CardContent from "@mui/material/CardContent";
+import List from "@mui/material/List";
+import ListItem from "@mui/material/ListItem";
+import ListItemButton from "@mui/material/ListItemButton";
+import ListItemText from "@mui/material/ListItemText";
+import Skeleton from "@mui/material/Skeleton";
+import Stack from "@mui/material/Stack";
+import Typography from "@mui/material/Typography";
 import { Suspense } from "react";
-import { permissions } from "@/lib/people";
 import { getInbox, type InboxRequest } from "@/lib/inbox";
+import { permissions } from "@/lib/people";
 import { getCurrentPerson } from "@/lib/session";
-import { firstFilter, isInFilter, statuses, type Filter } from "@/lib/status";
-import { DemoGuide } from "./ui/demo-guide";
-import { LoadSamples } from "./ui/load-samples";
-import { StatusBadge } from "./ui/status-badge";
-
-const filters: Filter[] = ["needs action", "all", ...statuses];
+import { isYourTurn } from "@/lib/status";
+import { AddExample } from "./ui/add-example";
+import NextLink from "./ui/link";
+import { HandOver } from "./ui/person-switch";
+import { StatusChip } from "./ui/status-chip";
 
 function formatWaiting(minutes: number) {
-  const format = (count: number, unit: string) => `${count} ${unit}${count === 1 ? "" : "s"}`;
-  if (minutes < 60) return format(Math.max(minutes, 0), "minute");
+  const format = (count: number, unit: string) => `${count} ${unit}${count === 1 ? "" : "s"} ago`;
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return format(minutes, "minute");
   if (minutes < 60 * 24) return format(Math.floor(minutes / 60), "hour");
   return format(Math.floor(minutes / 60 / 24), "day");
 }
 
-// The columns line up with the heading row on wide screens.
-const columns = "md:grid md:grid-cols-[1fr_1fr_2fr_4rem_11rem_6rem] md:items-center md:gap-4";
-
-function RequestRow({ request }: { request: InboxRequest }) {
-  const { id, broker, company, subject, status, paperCount, waitingMinutes } = request;
+function RequestList({ title, requests }: { title: string; requests: InboxRequest[] }) {
+  if (requests.length === 0) return null;
   return (
-    <Link
-      href={`/requests/${id}`}
-      className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-700 ${columns}`}
-    >
-      <span className="w-full min-w-0 text-slate-600 md:w-auto">{broker}</span>
-      <span className={`w-full min-w-0 md:w-auto ${company ? "font-medium" : "text-slate-500"}`}>
-        {company ?? "Company not read yet"}
-      </span>
-      <span className="w-full min-w-0 md:w-auto">{subject}</span>
-      <span className="text-slate-600">
-        {paperCount}
-        <span className="md:sr-only"> {paperCount === 1 ? "paper" : "papers"}</span>
-      </span>
-      <span>
-        <StatusBadge status={status} />
-      </span>
-      <span className="text-slate-600">{status === "decided" ? "Done" : formatWaiting(waitingMinutes)}</span>
-    </Link>
+    <section>
+      <Typography variant="h2" sx={{ mb: 1 }}>
+        {title}
+      </Typography>
+      <Card>
+        <List disablePadding>
+          {requests.map(({ id, broker, company, subject, status, waitingMinutes }, index) => (
+            <ListItem key={id} disablePadding divider={index < requests.length - 1}>
+              <ListItemButton component={NextLink} href={`/requests/${id}`} sx={{ gap: 1.5, py: 2 }}>
+                <ListItemText
+                  primary={company ?? subject}
+                  secondary={`From ${broker}, ${formatWaiting(waitingMinutes)}`}
+                  slotProps={{ primary: { sx: { fontWeight: 500 } } }}
+                />
+                <StatusChip status={status} />
+                <ChevronRightIcon color="action" />
+              </ListItemButton>
+            </ListItem>
+          ))}
+        </List>
+      </Card>
+    </section>
   );
 }
 
-async function Inbox({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
-  const [{ role }, { status }, requests] = await Promise.all([
-    getCurrentPerson(),
-    searchParams,
-    getInbox(),
-  ]);
+async function Requests() {
+  const [{ role }, requests] = await Promise.all([getCurrentPerson(), getInbox()]);
+  const canAdd = permissions[role].includes("add request");
+  const yours = requests.filter(({ status, isSaved }) => isYourTurn(role, status, isSaved));
+  const others = requests.filter((request) => !yours.includes(request));
 
-  // Without a filter in the address, each role starts with its own work.
-  const current = filters.find((filter) => filter === status) ?? firstFilter[role];
-  const shown = requests.filter((request) => isInFilter(request.status, current));
+  if (requests.length === 0) {
+    return (
+      <Card>
+        <CardContent sx={{ textAlign: "center", py: 6 }}>
+          <Typography variant="h2" gutterBottom>
+            No requests yet
+          </Typography>
+          <Typography sx={{ color: "text.secondary", mb: 3 }}>
+            Start with the example: Delmar Print Works, a printing company with 3 buildings.
+          </Typography>
+          {canAdd ? <AddExample isFirst /> : <HandOver to="meera" text="Meera adds the requests." />}
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
-    <>
-      {permissions[role].includes("add request") && <LoadSamples />}
-      <nav aria-label="Filter by status" className="mt-6 flex flex-wrap gap-2">
-        {filters.map((filter) => (
-          <Link
-            key={filter}
-            href={{ pathname: "/", query: { status: filter } }}
-            aria-current={filter === current ? "page" : undefined}
-            className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
-              filter === current
-                ? "border-teal-800 bg-teal-800 text-white"
-                : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
-            }`}
-          >
-            <span className="first-letter:uppercase">{filter}</span>
-            <span>{requests.filter((request) => isInFilter(request.status, filter)).length}</span>
-          </Link>
-        ))}
-      </nav>
-
-      <div className="mt-4 rounded-lg border border-slate-200 bg-white">
-        {shown.length === 0 ? (
-          <p className="px-4 py-10 text-center text-slate-600">
-            No requests here right now.{" "}
-            {current !== "all" && (
-              <Link href="/?status=all" className="text-teal-800 underline underline-offset-2">
-                See all requests
-              </Link>
-            )}
-          </p>
-        ) : (
-          <>
-            <div aria-hidden className={`hidden border-b border-slate-200 px-4 py-2 text-sm text-slate-600 ${columns}`}>
-              <span>Broker</span>
-              <span>Company</span>
-              <span>Subject</span>
-              <span>Papers</span>
-              <span>Status</span>
-              <span>Waiting</span>
-            </div>
-            <ul className="divide-y divide-slate-200">
-              {shown.map((request) => (
-                <li key={request.id}>
-                  <RequestRow request={request} />
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </div>
-    </>
+    <Stack spacing={4}>
+      <RequestList title="Your turn" requests={yours} />
+      <RequestList title={yours.length > 0 ? "Other requests" : "Nothing is waiting for you"} requests={others} />
+      {canAdd && (
+        <Stack direction="row" sx={{ flexWrap: "wrap", justifyContent: "center", alignItems: "flex-start", gap: 1 }}>
+          <AddExample isFirst={false} />
+          <Button component={NextLink} href="/new" startIcon={<AddIcon />}>
+            Add your own request
+          </Button>
+        </Stack>
+      )}
+    </Stack>
   );
 }
 
-export default function HomePage({ searchParams }: PageProps<"/">) {
+export default function HomePage() {
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">Stand-in inbox</h1>
-      <p className="mt-1 text-slate-600">Sample requests from brokers. This is not a real mailbox.</p>
-      <DemoGuide />
-      <Suspense fallback={<p className="mt-6 text-slate-600">Loading requests…</p>}>
-        <Inbox searchParams={searchParams} />
+      <Box sx={{ mb: 4 }}>
+        <Typography variant="h1" gutterBottom>
+          Insurance requests
+        </Typography>
+        <Typography sx={{ color: "text.secondary" }}>
+          Brokers ask Tarnfield to insure a business. AI reads the papers, and a person decides. This is a stand-in
+          inbox, not a real mailbox.
+        </Typography>
+      </Box>
+      <Suspense fallback={<Skeleton variant="rounded" height={90} />}>
+        <Requests />
       </Suspense>
     </>
   );

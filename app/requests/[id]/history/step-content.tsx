@@ -1,73 +1,89 @@
 // What happened in one step of the history.
 
+import Box from "@mui/material/Box";
+import Link from "@mui/material/Link";
+import Stack from "@mui/material/Stack";
+import Table from "@mui/material/Table";
+import TableBody from "@mui/material/TableBody";
+import TableCell from "@mui/material/TableCell";
+import TableRow from "@mui/material/TableRow";
+import Typography from "@mui/material/Typography";
+import type { ReactNode } from "react";
 import { RuleList } from "@/app/ui/rule-list";
 import type { BrokerEmail } from "@/lib/agents/checker";
 import { choiceLabels, paperLabels } from "@/lib/format";
 import type { DetailLine, Step } from "@/lib/history-page";
 
+function SmallText({ children }: { children: ReactNode }) {
+  return (
+    <Typography variant="body2" sx={{ color: "text.secondary", overflowWrap: "anywhere" }}>
+      {children}
+    </Typography>
+  );
+}
+
 function Email({ email }: { email: BrokerEmail }) {
   return (
-    <div className="mt-3 rounded-md border border-slate-200 p-3">
-      <p className="font-medium">{email.subject}</p>
-      <p className="mt-1 whitespace-pre-wrap">{email.message}</p>
-    </div>
+    <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 2 }}>
+      <Typography variant="h3">{email.subject}</Typography>
+      <Typography sx={{ mt: 1, whiteSpace: "pre-wrap" }}>{email.message}</Typography>
+    </Box>
   );
 }
 
 function DetailTable({ lines }: { lines: DetailLine[] }) {
   return (
-    <dl className="mt-3">
-      {lines.map(({ label, found }) => (
-        <div
-          key={label}
-          className="break-inside-avoid border-t border-slate-100 py-2 sm:grid sm:grid-cols-[12rem_1fr] sm:gap-4 print:grid print:grid-cols-[12rem_1fr]"
-        >
-          <dt className="text-slate-600">{label}</dt>
-          <dd className="min-w-0 space-y-1">
-            {found.length === 0 && <p>Not found</p>}
-            {found.length > 1 && <p className="font-medium">The papers disagree</p>}
-            {found.map(({ value, source, quote }) => (
-              <div key={source}>
-                <p className="font-medium">{value}</p>
-                <p className="text-sm break-words text-slate-600">
-                  {source}
-                  {quote && `: “${quote}”`}
-                </p>
-              </div>
-            ))}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <Table size="small">
+      <TableBody>
+        {lines.map(({ label, found }) => (
+          <TableRow key={label} sx={{ verticalAlign: "top", breakInside: "avoid" }}>
+            <TableCell component="th" scope="row" sx={{ pl: 0, width: "35%" }}>
+              {label}
+            </TableCell>
+            <TableCell>
+              {found.length === 0 && "Not found"}
+              {found.length > 1 && <strong>The papers disagree</strong>}
+              {found.map(({ value, source, quote }) => (
+                <div key={source}>
+                  <strong>{value}</strong>
+                  <SmallText>
+                    {source}
+                    {quote && `: “${quote}”`}
+                  </SmallText>
+                </div>
+              ))}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
-export function StepContent({ step, requestId }: { step: Step; requestId: number }) {
+function getContent(step: Step, requestId: number): ReactNode {
   switch (step.kind) {
     case "received":
       return (
         <>
           {step.email && <Email email={step.email} />}
-          <h3 className="mt-3 font-medium">Papers attached</h3>
-          <ul className="mt-1 list-disc pl-5">
+          <Typography variant="h3">Papers attached</Typography>
+          <Stack spacing={0.5} sx={{ alignItems: "flex-start" }}>
             {step.papers.map(({ id, label }) => (
-              <li key={id}>
-                <a href={`/requests/${requestId}/papers/${id}`} className="text-teal-800 underline underline-offset-2">
-                  {label}
-                </a>
-              </li>
+              <Link key={id} href={`/requests/${requestId}/papers/${id}`}>
+                {label}
+              </Link>
             ))}
-          </ul>
+          </Stack>
         </>
       );
 
     case "details":
       return (
         <>
-          <p className="mt-3">Papers used: {step.papersRead.join(", ")}.</p>
+          <Typography>Papers used: {step.papersRead.join(", ")}.</Typography>
           <DetailTable lines={step.lines} />
           {step.usedCorrections && (
-            <p className="mt-2">The app then applied the earlier corrections made by people.</p>
+            <Typography>The app then applied the earlier corrections made by people.</Typography>
           )}
         </>
       );
@@ -75,24 +91,18 @@ export function StepContent({ step, requestId }: { step: Step; requestId: number
     case "problems":
       return (
         <>
-          {step.problems.length === 0 ? (
-            <p className="mt-3">All required details are here.</p>
-          ) : (
-            <ul className="mt-3 list-disc pl-5">
-              {step.problems.map(({ detail, building, problem, conflictingValues }) => (
-                <li key={`${building} ${detail}`}>
-                  <span className="font-medium">{problem === "missing" ? "Missing" : "The papers disagree"}:</span>{" "}
-                  {detail}
-                  {building && `, ${building}`}
-                  {conflictingValues.length > 0 &&
-                    ` (${conflictingValues.map(({ value, file }) => `${paperLabels[file]}: ${value}`).join("; ")})`}
-                </li>
-              ))}
-            </ul>
-          )}
+          {step.problems.length === 0 && <Typography>All required details are here.</Typography>}
+          {step.problems.map(({ detail, building, problem, conflictingValues }) => (
+            <Typography key={`${building} ${detail}`}>
+              <strong>{problem === "missing" ? "Missing" : "The papers disagree"}:</strong> {detail}
+              {building && `, ${building}`}
+              {conflictingValues.length > 0 &&
+                ` (${conflictingValues.map(({ value, file }) => `${paperLabels[file]}: ${value}`).join("; ")})`}
+            </Typography>
+          ))}
           {step.draft && (
             <>
-              <h3 className="mt-3 font-medium">Draft email, not sent by AI</h3>
+              <Typography variant="h3">Draft email, not sent by AI</Typography>
               <Email email={step.draft} />
             </>
           )}
@@ -102,15 +112,13 @@ export function StepContent({ step, requestId }: { step: Step; requestId: number
     case "rules":
       return (
         <>
-          <p className="mt-3">
+          <Typography>
             {step.match
               ? `Business type: ${step.match.businessType}, ${step.matchedByAi ? "matched by AI" : "chosen by a person"}. `
               : "The business type was not clear. "}
             The app checked every rule.
-          </p>
-          {step.match && step.matchedByAi && (
-            <p className="text-sm text-slate-600">AI&apos;s reason for the match: {step.match.reason}</p>
-          )}
+          </Typography>
+          {step.match && step.matchedByAi && <SmallText>AI&apos;s reason for the match: {step.match.reason}</SmallText>}
           <RuleList rules={step.rules} />
         </>
       );
@@ -118,53 +126,50 @@ export function StepContent({ step, requestId }: { step: Step; requestId: number
     case "suggestion":
       return (
         <>
-          <p className="mt-3 font-medium">AI suggestion: {choiceLabels[step.advice.suggestion]}</p>
-          <p className="mt-1">{step.advice.summary}</p>
-          <ul className="mt-2 list-disc space-y-1 pl-5">
-            {step.advice.reasons.map(({ ruleId, text, sources }) => (
-              <li key={ruleId}>
-                {text}
-                {sources.length > 0 && (
-                  <span className="block text-sm text-slate-600">
-                    Source: {sources.map((source) => paperLabels[source]).join(", ")}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
+          <Typography>{step.advice.summary}</Typography>
+          {step.advice.reasons.map(({ ruleId, text, sources }) => (
+            <div key={ruleId}>
+              <Typography>{text}</Typography>
+              {sources.length > 0 && (
+                <SmallText>Source: {sources.map((source) => paperLabels[source]).join(", ")}</SmallText>
+              )}
+            </div>
+          ))}
         </>
       );
 
     case "correction":
       return (
-        <p className="mt-3">
-          {step.detail}: changed from <strong className="font-medium">{step.oldValue}</strong> to{" "}
-          <strong className="font-medium">{step.newValue}</strong>.
-        </p>
+        <Typography>
+          {step.detail}: changed from <strong>{step.oldValue}</strong> to <strong>{step.newValue}</strong>.
+        </Typography>
       );
 
     case "email":
       return (
         <>
           <Email email={step.email} />
-          {step.note && <p className="mt-2 text-sm text-slate-600">{step.note}</p>}
+          {step.note && <SmallText>{step.note}</SmallText>}
         </>
       );
 
     case "decision":
       return (
         <>
-          <p className="mt-3 text-lg font-semibold">{choiceLabels[step.choice]}</p>
-          <p className="mt-1 whitespace-pre-wrap">Reason: {step.reason}</p>
-          <p className="mt-1 text-sm text-slate-600">
+          <Typography sx={{ whiteSpace: "pre-wrap" }}>Reason: {step.reason}</Typography>
+          <SmallText>
             {step.choice === step.aiSuggestion
               ? "Same as the AI suggestion."
               : `Different from the AI suggestion, which was ${choiceLabels[step.aiSuggestion]}.`}
-          </p>
+          </SmallText>
         </>
       );
 
     case "note":
-      return step.text && <p className="mt-3">{step.text}</p>;
+      return step.text && <Typography>{step.text}</Typography>;
   }
+}
+
+export function StepContent({ step, requestId }: { step: Step; requestId: number }) {
+  return <Stack spacing={2}>{getContent(step, requestId)}</Stack>;
 }

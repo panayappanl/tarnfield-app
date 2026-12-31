@@ -28,9 +28,9 @@ async function main() {
   // Imported here so a missing DATABASE_URL is caught below.
   const { withTransaction } = await import("../lib/db/client");
   const { addBrokerReply, decide, getHistory, runAgents, sendBrokerEmail } = await import("../lib/requests");
-  const { addSample } = await import("../lib/samples");
+  const { addDelmar } = await import("../lib/samples");
 
-  const id = await withTransaction((client) => addSample(client, "delmar-print-works"));
+  const id = await withTransaction(addDelmar);
   console.log(`Added Delmar as request ${id}\n`);
 
   // 1. The first run should find missing details and draft an email.
@@ -41,10 +41,11 @@ async function main() {
   );
   if (!checker?.output.email) throw new Error("There is no draft email, so the test cannot go on.");
 
-  // 2. Send the drafted email, then add the broker's reply.
+  // 2. Send the drafted email, add the broker's reply, then let the agents read it.
   await sendBrokerEmail(id, checker.output.email, "Priya");
   const reply = JSON.parse(readFileSync("data/samples/delmar-print-works/broker-reply.json", "utf8"));
-  const second = await addBrokerReply(id, reply, PAUSE_MS);
+  await addBrokerReply(id, reply);
+  const second = await runAgents(id, PAUSE_MS);
   report("ready for a decision after the reply", second.status === "ready for decision", second.error ?? second.status);
 
   // 3. A decision without a reason must be refused, then the real one is saved.

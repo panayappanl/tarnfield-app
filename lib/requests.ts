@@ -14,15 +14,15 @@ import { isPaperFile, replyFile, type Paper, type PaperFile, type ReaderResult }
 import { runAllAgents, type AgentRecord, type RunResult } from "./agents/run";
 import { aiSettings, getAiErrorMessage } from "./ai/model";
 import { withTransaction } from "./db/client";
-import { maxAiRunsPerHour, maxNewRequestsPerHour, maxSampleLoadsPerHour } from "./limits";
+import { maxAiRunsPerHour, maxExamplesPerHour, maxNewRequestsPerHour } from "./limits";
 import { toPolicyDetails } from "./policy-system";
-import { addSample, samples } from "./samples";
+import { addDelmar } from "./samples";
 import type { Status } from "./status";
 
 const CORRECTED = "corrected a detail";
 const REPLIED = "replied";
 const ADDED = "added a new request";
-const LOADED = "loaded this sample";
+const LOADED = "added this example";
 
 const emailSchema = z.object({
   subject: z.string().trim().min(1, "The email needs a subject."),
@@ -103,6 +103,16 @@ async function getLatestRun(client: Client, requestId: number) {
   return rows[0] as { id: number; records: AgentRecord[] };
 }
 
+// True if the broker replied after the last run, so AI has not read the reply yet.
+async function hasUnreadReply(client: Client, requestId: number) {
+  const { rows } = await client.query(
+    `SELECT 1 FROM messages WHERE request_id = $1 AND direction = 'from broker'
+       AND created_at > (SELECT max(created_at) FROM agent_runs WHERE request_id = $1) LIMIT 1`,
+    [requestId],
+  );
+  return rows.length > 0;
+}
+
 // The server stops after 5 minutes. So if nothing was added for 6 minutes, the run has died.
 async function isStuck(client: Client, requestId: number) {
   const { rows } = await client.query(
@@ -123,17 +133,17 @@ export function getRunDetails(records: AgentRecord[]): ReaderResult {
 
 // ---- Limits per hour, for all visitors together ----
 
-// actions: the history rows that count. rows: how many of them one use adds.
+// actions: the history rows that count. One use adds one of them.
 const hourlyLimits = {
-  // A broker's reply and a correction also start the agents.
-  "AI runs": { max: maxAiRunsPerHour, actions: ["started", REPLIED, CORRECTED], rows: 1 },
-  "new requests": { max: maxNewRequestsPerHour, actions: [ADDED], rows: 1 },
-  "sample loads": { max: maxSampleLoadsPerHour, actions: [LOADED], rows: samples.length },
+  // A correction also starts the agents.
+  "AI runs": { max: maxAiRunsPerHour, actions: ["started", CORRECTED] },
+  "new requests": { max: maxNewRequestsPerHour, actions: [ADDED] },
+  examples: { max: maxExamplesPerHour, actions: [LOADED] },
 };
 
 // Stops if the limit for the last hour is reached. The history says what was used.
 async function checkHourlyLimit(client: Client, kind: keyof typeof hourlyLimits) {
-  const { max, actions, rows: rowsPerUse } = hourlyLimits[kind];
+  const { max, actions } = hourlyLimits[kind];
 
   // One at a time, so two people cannot both take the last place.
   await client.query("SELECT pg_advisory_xact_lock(1)");
@@ -145,7 +155,7 @@ async function checkHourlyLimit(client: Client, kind: keyof typeof hourlyLimits)
      WHERE action = ANY($1) AND (action <> 'started' OR actor_name = 'agents')
        AND created_at > now() - interval '1 hour'
      ORDER BY created_at DESC OFFSET $2 LIMIT 1`,
-    [actions, max * rowsPerUse - 1],
+    [actions, max - 1],
   );
   if (rows.length > 0) {
     const minutes = Math.max(1, rows[0].minutes);
@@ -314,30 +324,29 @@ export async function createRequest(request: NewRequest, papers: NewPaper[], per
   });
 }
 
-// Adds new copies of the 4 samples, as if they had just arrived. Old requests stay as they are.
-export async function loadSamples(personName: string) {
+// Adds a new copy of the Delmar example, as if it had just arrived. Old requests stay as they are.
+export async function addExample(personName: string) {
   const name = check(nameSchema, personName);
 
   return withTransaction(async (client) => {
-    await checkHourlyLimit(client, "sample loads");
-    const receivedAt = new Date();
-    let delmarId: number | null = null; // the guide starts with this one
-    for (const sample of samples) {
-      const requestId = await addSample(client, sample, receivedAt);
-      if (sample === "delmar-print-works") delmarId = requestId;
-      await addHistory(client, requestId, { actorType: "person", actorName: name, action: LOADED, details: { sample } });
-    }
-    return delmarId;
+    await checkHourlyLimit(client, "examples");
+    const requestId = await addDelmar(client);
+    await addHistory(client, requestId, { actorType: "person", actorName: name, action: LOADED });
+    return requestId;
   });
 }
 
-// Runs the agents on a new request, or tries again after a failure or a run that stopped halfway.
+// Runs the agents on a new request or a broker's reply, or tries again after a failure
+// or a run that stopped halfway.
 // pauseMs is the wait after each AI step, used by test scripts to stay inside the free limit.
 export async function runAgents(requestId: number, pauseMs = 0) {
   await withTransaction(async (client) => {
-    const { status } = await lockRequest(client, requestId, ["new", "failed", "reading"]);
+    const { status } = await lockRequest(client, requestId, ["new", "waiting for broker", "failed", "reading"]);
     if (status === "reading" && !(await isStuck(client, requestId))) {
       throw new Error("The agents are already working on this request.");
+    }
+    if (status === "waiting for broker" && !(await hasUnreadReply(client, requestId))) {
+      throw new Error("The broker has not replied yet, so there is nothing new to read.");
     }
     await checkHourlyLimit(client, "AI runs");
     await setStatus(client, requestId, "reading");
@@ -363,15 +372,14 @@ export async function sendBrokerEmail(requestId: number, email: Email, personNam
   });
 }
 
-// Saves the broker's reply, then runs all the agents again.
-export async function addBrokerReply(requestId: number, reply: Email, pauseMs = 0) {
+// Saves the broker's reply. The agents do not start by themselves, so a person can read it first.
+export async function addBrokerReply(requestId: number, reply: Email) {
   const checkedReply = check(emailSchema, reply);
 
   await withTransaction(async (client) => {
     const { broker } = await lockRequest(client, requestId, ["waiting for broker"]);
-    await checkHourlyLimit(client, "AI runs");
+    if (await hasUnreadReply(client, requestId)) throw new Error("The broker's reply is already here.");
     await addMessage(client, requestId, "from broker", checkedReply);
-    await setStatus(client, requestId, "reading");
     await addHistory(client, requestId, {
       actorType: "person",
       actorName: broker,
@@ -379,7 +387,6 @@ export async function addBrokerReply(requestId: number, reply: Email, pauseMs = 
       details: checkedReply,
     });
   });
-  return runAndSave(requestId, { pauseMs });
 }
 
 export type CorrectionInput = {
@@ -397,6 +404,8 @@ export async function correctDetail(requestId: number, input: CorrectionInput) {
 
   const { details, correction } = await withTransaction(async (client) => {
     await lockRequest(client, requestId, ["waiting for broker", "ready for decision", "with senior"]);
+    // A correction does not read the papers again, so the reply would be missed.
+    if (await hasUnreadReply(client, requestId)) throw new Error("Let AI read the broker's reply first.");
     await checkHourlyLimit(client, "AI runs");
     const details = getRunDetails((await getLatestRun(client, requestId)).records);
 

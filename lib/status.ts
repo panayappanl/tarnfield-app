@@ -1,34 +1,35 @@
-// The statuses of a request, and which ones each role sees first in the inbox.
+// The statuses of a request, their names on the screen, and whose turn it is.
 
 import type { Role } from "./people";
 
-export const statuses = [
-  "new",
-  "reading",
-  "waiting for broker",
-  "ready for decision",
-  "with senior",
-  "decided",
-  "failed",
-] as const;
+export type Status =
+  | "new"
+  | "reading"
+  | "waiting for broker"
+  | "ready for decision"
+  | "with senior"
+  | "decided"
+  | "failed";
 
-export type Status = (typeof statuses)[number];
-
-// The statuses where an assistant has something to do.
-export const needsAction: Status[] = ["new", "waiting for broker", "failed"];
-
-// "all" and "needs action" are extra filters, next to the statuses.
-export type Filter = Status | "all" | "needs action";
-
-export const firstFilter: Record<Role, Filter> = {
-  assistant: "needs action",
-  underwriter: "ready for decision",
-  senior: "with senior",
-  compliance: "all",
+export const statusLabels: Record<Status, string> = {
+  new: "New",
+  reading: "AI is reading",
+  "waiting for broker": "Details missing",
+  "ready for decision": "Ready to decide",
+  "with senior": "With the senior",
+  decided: "Decided",
+  failed: "AI stopped",
 };
 
-export function isInFilter(status: Status, filter: Filter) {
-  if (filter === "all") return true;
-  if (filter === "needs action") return needsAction.includes(status);
-  return status === filter;
+// The statuses where each role has something to do.
+const turns: Record<Role, Status[]> = {
+  assistant: ["new", "waiting for broker", "failed"],
+  underwriter: ["ready for decision"],
+  senior: ["ready for decision", "with senior"],
+  compliance: [],
+};
+
+// The last step, saving to the policy system, is also for the assistant.
+export function isYourTurn(role: Role, status: Status, isSaved: boolean) {
+  return turns[role].includes(status) || (role === "assistant" && status === "decided" && !isSaved);
 }

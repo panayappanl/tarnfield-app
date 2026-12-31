@@ -1,231 +1,147 @@
 "use client";
 
-// Lists the details the AI found, with their source, and lets people correct them.
+// The details AI found. Click one to see where it came from, or to correct it.
 
-import { useState } from "react";
-import { Button, inputStyle } from "@/app/ui/button";
-import { businessTypes } from "@/data/company-rules";
-import type { Problem } from "@/lib/agents/checker";
-import type { BuildingField, RequestField } from "@/lib/agents/corrections";
-import type { Detail, ReaderResult } from "@/lib/agents/reader";
-import { formatDate, formatDollars, paperLabels } from "@/lib/format";
-import type { Evidence } from "./paper-viewer";
+import Chip from "@mui/material/Chip";
+import Link from "@mui/material/Link";
+import Stack from "@mui/material/Stack";
+import Table from "@mui/material/Table";
+import TableBody from "@mui/material/TableBody";
+import TableCell from "@mui/material/TableCell";
+import TableContainer from "@mui/material/TableContainer";
+import TableHead from "@mui/material/TableHead";
+import TableRow from "@mui/material/TableRow";
+import Typography from "@mui/material/Typography";
+import type { ReaderResult } from "@/lib/agents/reader";
+import { formatDollars } from "@/lib/format";
+import { formatValue, type Selected } from "./source-drawer";
 
-type Field = RequestField | BuildingField;
-type Kind = "text" | "money" | "number" | "date" | "business";
-type CorrectionInput = { field: Field; buildingIndex?: number; newValue: string | number };
+type OnSelect = (selected: Selected) => void;
 
-type DetailsProps = {
-  details: ReaderResult;
-  problems: Problem[];
-  evidence: Evidence;
-  onSelect: (evidence: Evidence) => void;
-  canCorrect: boolean;
-  isBusy: boolean;
-  onCorrect: (input: CorrectionInput, onDone: () => void) => void;
-};
-
-function formatValue(value: string | number, kind: Kind) {
-  if (kind === "money") return formatDollars(Number(value));
-  if (kind === "date") return formatDate(String(value));
-  return String(value);
-}
-
-type CorrectionFormProps = {
-  label: string;
-  kind: Kind;
-  startValue: string;
-  isBusy: boolean;
-  onSave: (value: string | number) => void;
-  onCancel: () => void;
-};
-
-function CorrectionForm({ label, kind, startValue, isBusy, onSave, onCancel }: CorrectionFormProps) {
-  const isNumber = kind === "money" || kind === "number";
-  const inputProps = { name: "value", defaultValue: startValue, required: true, "aria-label": label, className: inputStyle };
-
-  return (
-    <form
-      className="mt-2 flex flex-wrap items-center gap-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const value = String(new FormData(event.currentTarget).get("value"));
-        onSave(isNumber ? Number(value) : value);
-      }}
-    >
-      <div className="min-w-40 flex-1">
-        {kind === "business" ? (
-          <select {...inputProps}>
-            {businessTypes.map((type) => (
-              <option key={type}>{type}</option>
-            ))}
-          </select>
-        ) : (
-          <input {...inputProps} type={isNumber ? "number" : kind === "date" ? "date" : "text"} step="any" autoFocus />
-        )}
-      </div>
-      <Button type="submit" disabled={isBusy}>
-        Save
-      </Button>
-      <Button look="plain" onClick={onCancel} disabled={isBusy}>
-        Cancel
-      </Button>
-    </form>
-  );
-}
-
-type DetailRowProps = Omit<DetailsProps, "details" | "problems"> & {
-  label: string;
-  detail: Detail<string | number>;
-  kind: Kind;
-  isRequired?: boolean;
-  field?: Field; // left out if this detail cannot be corrected here
-  buildingIndex?: number;
-};
-
-function DetailRow(props: DetailRowProps) {
-  const { label, detail, kind, isRequired = true, field, buildingIndex } = props;
-  const { evidence, onSelect, canCorrect, isBusy, onCorrect } = props;
-  const [isEditing, setIsEditing] = useState(false);
-
-  const isConflict = detail !== null && "conflict" in detail;
-  const found = detail === null ? [] : "conflict" in detail ? detail.conflict : [detail];
-
-  return (
-    <div className="border-t border-slate-100 py-2.5">
-      <div className="flex items-start gap-3">
-        <span className="w-22 shrink-0 sm:w-28 pt-1 text-slate-600">{label}</span>
-        <div className="min-w-0 flex-1 space-y-1">
-          {isConflict && (
-            <p className="inline-block rounded bg-amber-100 px-2 py-0.5 text-sm font-medium text-amber-950">
-              The papers disagree
-            </p>
-          )}
-          {found.length === 0 &&
-            (isRequired ? (
-              <p className="inline-block rounded bg-red-100 px-2 py-1 text-sm font-medium text-red-900">Missing</p>
-            ) : (
-              <p className="pt-1 text-slate-500">Not given</p>
-            ))}
-          {found.map(({ value, file, quote }) => {
-            const content = (
-              <>
-                <span className="font-medium">{formatValue(value, kind)}</span>
-                <span className="block text-sm text-slate-600">{paperLabels[file]}</span>
-              </>
-            );
-            // A person's correction has no paper to open.
-            if (file === "person's correction") {
-              return (
-                <div key={file} className="px-2 py-1">
-                  {content}
-                </div>
-              );
-            }
-            const isShown = evidence.file === file && evidence.quote === quote;
-            return (
-              <button
-                key={file}
-                type="button"
-                title="Show the exact text in the paper"
-                onClick={() => onSelect({ file, quote })}
-                className={`block w-full rounded px-2 py-1 text-left hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-teal-700 ${isShown ? "bg-amber-50" : ""}`}
-              >
-                {content}
-              </button>
-            );
-          })}
-        </div>
-        {canCorrect && field && !isEditing && (
-          <button
-            type="button"
-            disabled={isBusy}
-            aria-label={`Correct ${label}`}
-            onClick={() => setIsEditing(true)}
-            className="min-h-8 shrink-0 rounded px-2 text-sm text-teal-800 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-teal-700 disabled:opacity-50"
-          >
-            Correct
-          </button>
-        )}
-      </div>
-      {canCorrect && field && isEditing && (
-        <CorrectionForm
-          label={label}
-          kind={kind}
-          startValue={found[0] ? String(found[0].value) : ""}
-          isBusy={isBusy}
-          onCancel={() => setIsEditing(false)}
-          onSave={(newValue) => onCorrect({ field, buildingIndex, newValue }, () => setIsEditing(false))}
-        />
-      )}
-    </div>
-  );
-}
-
-export function Details({ details, problems, ...shared }: DetailsProps) {
-  const missing = problems.filter(({ problem }) => problem === "missing").length;
-  const conflicts = problems.length - missing;
-  const { companyName, businessType, startDate, buildings, totalValue, claimCount, claims } = details;
-
-  return (
-    <section aria-label="Details" className="rounded-lg border border-slate-200 bg-white p-5">
-      <h2 className="font-medium">Details found by AI</h2>
-      <p className="mt-1 text-sm text-slate-600">Click a detail to see the exact text in its paper.</p>
-
-      {problems.length > 0 ? (
-        <p className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-900">
-          {[missing > 0 && `${missing} missing`, conflicts > 0 && `${conflicts} conflicting`]
-            .filter(Boolean)
-            .join(" and ")}
-          . These are marked below.
-        </p>
-      ) : (
-        <p className="mt-3 rounded-md bg-teal-50 px-3 py-2 text-teal-950">All required details are here.</p>
-      )}
-
-      <div className="mt-4">
-        <DetailRow {...shared} label="Company" detail={companyName} kind="text" field="companyName" />
-        <DetailRow {...shared} label="Business" detail={businessType} kind="business" field="businessType" />
-        <DetailRow {...shared} label="Start date" detail={startDate} kind="date" field="startDate" />
-      </div>
-
-      {buildings.map((building, index) => (
-        <div key={index} className="mt-5">
-          <h3 className="mb-1 font-medium">Building {index + 1}</h3>
-          <DetailRow {...shared} label="Address" detail={building.address} kind="text" field="address" buildingIndex={index} />
-          <DetailRow {...shared} label="Value" detail={building.value} kind="money" field="value" buildingIndex={index} />
-          <DetailRow {...shared} label="Year built" detail={building.yearBuilt} kind="number" field="yearBuilt" buildingIndex={index} />
-        </div>
-      ))}
-      {buildings.length === 0 && <p className="mt-5 text-red-900">No buildings were found in the papers.</p>}
-
-      <p className="mt-5 flex gap-3 border-t border-slate-300 py-2.5">
-        <span className="w-22 shrink-0 sm:w-28 text-slate-600">Total value</span>
-        <span className="px-2">
-          <span className="font-medium">
-            {totalValue === null ? "Not known until every value is clear" : formatDollars(totalValue)}
-          </span>
-          <span className="block text-sm text-slate-600">Added up by the app</span>
-        </span>
-      </p>
-
-      <h3 className="mb-1 mt-5 font-medium">Claims history</h3>
-      <DetailRow
-        {...shared}
-        label="Claims"
-        detail={claimCount}
-        kind="number"
-        field="claimCount"
-        isRequired={claims.length === 0}
+// One value as a link, or a chip if it is missing or the papers disagree.
+function Value({ item, onSelect, isRequired = true }: { item: Selected; onSelect: OnSelect; isRequired?: boolean }) {
+  const { detail, kind, title } = item;
+  if (!detail && !isRequired) return <Typography sx={{ color: "text.secondary" }}>Not given</Typography>;
+  if (!detail || "conflict" in detail) {
+    return (
+      <Chip
+        size="small"
+        color={detail ? "warning" : "error"}
+        label={detail ? "Papers disagree" : "Missing"}
+        aria-label={`${title}: ${detail ? "papers disagree" : "missing"}`}
+        onClick={() => onSelect(item)}
       />
-      {claims.map((claim, index) => (
-        <div key={index} className="mt-3">
-          <h4 className="mb-1 text-sm font-medium text-slate-700">Claim {index + 1}</h4>
-          <DetailRow {...shared} label="Date" detail={claim.date} kind="date" isRequired={false} />
-          <DetailRow {...shared} label="Type" detail={claim.type} kind="text" isRequired={false} />
-          <DetailRow {...shared} label="Amount" detail={claim.amount} kind="money" isRequired={false} />
+    );
+  }
+  return (
+    <Link component="button" type="button" align="left" variant="body1" onClick={() => onSelect(item)}>
+      {formatValue(detail.value, kind)}
+    </Link>
+  );
+}
+
+export function Details({ details, onSelect }: { details: ReaderResult; onSelect: OnSelect }) {
+  const { companyName, businessType, startDate, buildings, totalValue, claimCount, claims } = details;
+  const facts: { label: string; item: Selected; isRequired?: boolean }[] = [
+    { label: "Company", item: { title: "Company", detail: companyName, kind: "text", field: "companyName" } },
+    { label: "Business", item: { title: "Business", detail: businessType, kind: "business", field: "businessType" } },
+    { label: "Start date", item: { title: "Start date", detail: startDate, kind: "date", field: "startDate" } },
+    {
+      label: "Past claims",
+      item: { title: "Past claims", detail: claimCount, kind: "number", field: "claimCount" },
+      isRequired: claims.length === 0,
+    },
+  ];
+
+  return (
+    <Stack spacing={3}>
+      <Typography variant="body2" sx={{ color: "text.secondary" }}>
+        Click any detail to see which paper it came from.
+      </Typography>
+
+      <Stack direction="row" sx={{ flexWrap: "wrap", columnGap: 5, rowGap: 2 }}>
+        {facts.map(({ label, item, isRequired }) => (
+          <div key={label}>
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              {label}
+            </Typography>
+            <Value item={item} onSelect={onSelect} isRequired={isRequired} />
+          </div>
+        ))}
+      </Stack>
+
+      <div>
+        <Typography variant="h3">Buildings</Typography>
+        <TableContainer>
+          <Table size="small" aria-label="Buildings" sx={{ "& td, & th": { px: { xs: 0.5, sm: 2 } } }}>
+            <TableHead>
+              <TableRow>
+                <TableCell>Address</TableCell>
+                <TableCell>Value</TableCell>
+                <TableCell>Year built</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {buildings.map(({ address, value, yearBuilt }, buildingIndex) => {
+                const name = `Building ${buildingIndex + 1}`;
+                const cells: Selected[] = [
+                  { title: `${name}, address`, detail: address, kind: "text", field: "address", buildingIndex },
+                  { title: `${name}, value`, detail: value, kind: "money", field: "value", buildingIndex },
+                  { title: `${name}, year built`, detail: yearBuilt, kind: "number", field: "yearBuilt", buildingIndex },
+                ];
+                return (
+                  <TableRow key={buildingIndex}>
+                    {cells.map((item) => (
+                      <TableCell key={item.title}>
+                        <Value item={item} onSelect={onSelect} />
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        {buildings.length === 0 && <Typography color="error">No buildings were found in the papers.</Typography>}
+        <Typography sx={{ mt: 2 }}>
+          Total value: <strong>{totalValue === null ? "not known until every value is clear" : formatDollars(totalValue)}</strong>
+        </Typography>
+      </div>
+
+      {claims.length > 0 && (
+        <div>
+          <Typography variant="h3">Past claims</Typography>
+          <TableContainer>
+            <Table size="small" aria-label="Past claims" sx={{ "& td, & th": { px: { xs: 0.5, sm: 2 } } }}>
+              <TableHead>
+                <TableRow>
+                  <TableCell>What happened</TableCell>
+                  <TableCell>Amount</TableCell>
+                  <TableCell>Date</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {claims.map(({ type, amount, date }, index) => {
+                  const cells: Selected[] = [
+                    { title: `Claim ${index + 1}, type`, detail: type, kind: "text" },
+                    { title: `Claim ${index + 1}, amount`, detail: amount, kind: "money" },
+                    { title: `Claim ${index + 1}, date`, detail: date, kind: "date" },
+                  ];
+                  return (
+                    <TableRow key={index}>
+                      {cells.map((item) => (
+                        <TableCell key={item.title}>
+                          <Value item={item} onSelect={onSelect} isRequired={false} />
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
         </div>
-      ))}
-    </section>
+      )}
+    </Stack>
   );
 }

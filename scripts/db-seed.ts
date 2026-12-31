@@ -1,8 +1,8 @@
-// Adds the 4 sample requests to the database, as if brokers had just emailed them.
-// Each run adds fresh copies. It never changes or deletes anything.
+// Adds the Delmar example to the database, as if the broker had just emailed it.
+// Each run adds a fresh copy. It never changes or deletes anything.
 // Run it with: npm run db:seed (this also loads .env.local)
 
-import { addSample, samples } from "../lib/samples";
+import { addDelmar } from "../lib/samples";
 
 async function main() {
   try {
@@ -13,21 +13,17 @@ async function main() {
     try {
       // Everything is saved together. If one part fails, nothing is added.
       await client.query("BEGIN");
-      const newIds: number[] = [];
-
-      for (const sample of samples) {
-        newIds.push(await addSample(client, sample));
-      }
+      const newId = await addDelmar(client);
       await client.query("COMMIT");
 
       const { rows } = await client.query(
         `SELECT id, broker, subject, status, received_at,
            (SELECT count(*)::int FROM messages WHERE request_id = requests.id) AS emails,
            (SELECT count(*)::int FROM papers WHERE request_id = requests.id) AS papers
-         FROM requests WHERE id = ANY($1) ORDER BY id`,
-        [newIds],
+         FROM requests WHERE id = $1`,
+        [newId],
       );
-      console.log("Requests added:");
+      console.log("Request added:");
       console.table(rows.map((row) => ({ ...row, received_at: row.received_at.toISOString() })));
     } finally {
       // Closing the connection also cancels anything that was not committed.

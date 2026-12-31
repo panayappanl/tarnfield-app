@@ -2,6 +2,11 @@
 
 // Shows which agent is working, by asking the server every second and a half.
 
+import LinearProgress from "@mui/material/LinearProgress";
+import List from "@mui/material/List";
+import ListItem from "@mui/material/ListItem";
+import ListItemText from "@mui/material/ListItemText";
+import Typography from "@mui/material/Typography";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { AgentName } from "@/lib/agents/run";
@@ -37,30 +42,27 @@ export function AgentProgress({ requestId, isWaiting }: { requestId: number; isW
   const current = steps.findIndex((step) => step.agent === agent);
 
   return (
-    <div role="status" className="rounded-lg border border-teal-200 bg-teal-50 p-5">
-      <h2 className="font-medium text-teal-950">The agents are working</h2>
-      <p className="mt-1 text-sm text-teal-900">This often takes less than a minute, but can take up to 5.</p>
-      <ol className="mt-3 space-y-2">
+    <div role="status">
+      <Typography variant="h2" gutterBottom>
+        AI is working
+      </Typography>
+      <Typography sx={{ color: "text.secondary" }}>
+        This often takes less than a minute, but can take up to 5.
+      </Typography>
+      <LinearProgress aria-label="AI is working" sx={{ my: 2 }} />
+      <List dense disablePadding>
         {steps.map(({ agent, text }, index) => {
-          const state = index < current ? "Done" : index === current ? "Working" : "Waiting";
+          const state = index < current ? "Done" : index === current ? "Working…" : "Waiting";
           return (
-            <li key={agent} className="flex items-center gap-3">
-              <span
-                aria-hidden
-                className={`size-3 shrink-0 rounded-full ${
-                  state === "Done"
-                    ? "bg-teal-700"
-                    : state === "Working"
-                      ? "animate-pulse bg-amber-500 motion-reduce:animate-none"
-                      : "border border-slate-400"
-                }`}
+            <ListItem key={agent} disableGutters secondaryAction={state}>
+              <ListItemText
+                primary={text}
+                slotProps={{ primary: { sx: { fontWeight: index === current ? 500 : 400 } } }}
               />
-              <span className={state === "Working" ? "font-medium" : "text-slate-700"}>{text}</span>
-              <span className="ml-auto text-sm text-slate-600">{state}</span>
-            </li>
+            </ListItem>
           );
         })}
-      </ol>
+      </List>
     </div>
   );
 }

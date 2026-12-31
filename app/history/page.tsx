@@ -1,96 +1,108 @@
 // All requests with their AI suggestion and human decision. Only compliance can open it.
 
+import Alert from "@mui/material/Alert";
+import Card from "@mui/material/Card";
+import Link from "@mui/material/Link";
+import Skeleton from "@mui/material/Skeleton";
+import Stack from "@mui/material/Stack";
+import Table from "@mui/material/Table";
+import TableBody from "@mui/material/TableBody";
+import TableCell from "@mui/material/TableCell";
+import TableContainer from "@mui/material/TableContainer";
+import TableHead from "@mui/material/TableHead";
+import TableRow from "@mui/material/TableRow";
+import Typography from "@mui/material/Typography";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
+import NextLink from "@/app/ui/link";
 import { PrintButton } from "@/app/ui/print-button";
-import { StatusBadge } from "@/app/ui/status-badge";
+import { StatusChip } from "@/app/ui/status-chip";
 import { choiceLabels, formatDateTime } from "@/lib/format";
 import { getAllRequests, type RequestSummary } from "@/lib/history-page";
 import { people, permissions } from "@/lib/people";
 import { getCurrentPerson } from "@/lib/session";
 
-export const metadata: Metadata = { title: "All requests - Tarnfield Submissions" };
+export const metadata: Metadata = { title: "All decisions - Tarnfield Submissions" };
 
 function RequestRow({ request }: { request: RequestSummary }) {
   const { id, broker, company, subject, status, receivedAt, suggestion } = request;
   const { choice, reason, personName, personRole, decidedAt } = request;
   return (
-    <tr className="break-inside-avoid border-t border-slate-200 align-top">
-      <td className="px-4 py-3">
-        <Link href={`/requests/${id}/history`} className="font-medium text-teal-800 underline underline-offset-2">
-          {subject}
+    <TableRow sx={{ verticalAlign: "top", breakInside: "avoid" }}>
+      <TableCell>
+        <Link component={NextLink} href={`/requests/${id}/history`}>
+          {company ?? subject}
         </Link>
-        <p className="text-slate-600">
-          Request {id}, {company ?? "company not read yet"}
-        </p>
-      </td>
-      <td className="px-4 py-3">
-        {broker}
-        <p className="text-slate-600">{formatDateTime(receivedAt)}</p>
-      </td>
-      <td className="px-4 py-3">
-        <StatusBadge status={status} />
-      </td>
-      <td className="px-4 py-3">{suggestion ? choiceLabels[suggestion] : "None yet"}</td>
-      <td className="px-4 py-3">
+        <Typography variant="body2" sx={{ color: "text.secondary" }}>
+          Request {id}, from {broker}, {formatDateTime(receivedAt)}
+        </Typography>
+      </TableCell>
+      <TableCell>
+        <StatusChip status={status} />
+      </TableCell>
+      <TableCell>{suggestion ? choiceLabels[suggestion] : "None yet"}</TableCell>
+      <TableCell>
         {choice && decidedAt ? (
           <>
-            <p className="font-medium">{choice === "refer" ? "Referred to the senior" : choiceLabels[choice]}</p>
-            <p className="text-slate-600">
+            <strong>{choice === "refer" ? "Referred to the senior" : choiceLabels[choice]}</strong>
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
               {personName}, {people.find(({ role }) => role === personRole)?.title}, {formatDateTime(decidedAt)}
-            </p>
-            <p className="mt-1">{reason}</p>
+            </Typography>
+            <Typography variant="body2">{reason}</Typography>
           </>
         ) : (
           "None yet"
         )}
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   );
 }
 
 async function AllRequests() {
   const { role } = await getCurrentPerson();
   if (!permissions[role].includes("see all history")) {
-    return <p className="mt-6">Only compliance can see this page. You can still open the history of each request.</p>;
+    return (
+      <Alert severity="info">
+        Only compliance can see this page. You can still open the history of each request.
+      </Alert>
+    );
   }
 
   const requests = await getAllRequests();
-  if (requests.length === 0) return <p className="mt-6 text-slate-600">There are no requests yet.</p>;
+  if (requests.length === 0) return <Alert severity="info">There are no requests yet.</Alert>;
   return (
-    <>
-      <div className="mt-4">
-        <PrintButton />
-      </div>
-      <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200 bg-white print:overflow-visible">
-        <table className="w-full min-w-3xl text-left text-sm print:min-w-0">
-          <thead className="text-slate-600">
-            <tr>
-              {["Request", "Broker and arrival", "Status", "AI suggestion", "Person's decision"].map((title) => (
-                <th key={title} scope="col" className="px-4 py-2 font-normal">
-                  {title}
-                </th>
+    <Stack spacing={2} sx={{ alignItems: "flex-start" }}>
+      <PrintButton />
+      <TableContainer component={Card}>
+        <Table>
+          <TableHead>
+            <TableRow>
+              {["Request", "Status", "AI suggestion", "Person's decision"].map((title) => (
+                <TableCell key={title}>{title}</TableCell>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </TableRow>
+          </TableHead>
+          <TableBody>
             {requests.map((request) => (
               <RequestRow key={request.id} request={request} />
             ))}
-          </tbody>
-        </table>
-      </div>
-    </>
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Stack>
   );
 }
 
 export default function AllRequestsPage() {
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">All requests</h1>
-      <p className="mt-1 text-slate-600">What the AI suggested and what a person decided. Open one to see every step.</p>
-      <Suspense fallback={<p className="mt-6 text-slate-600">Loading requests…</p>}>
+      <Typography variant="h1" gutterBottom>
+        All decisions
+      </Typography>
+      <Typography sx={{ color: "text.secondary", mb: 3 }}>
+        What the AI suggested and what a person decided. Open one to see every step.
+      </Typography>
+      <Suspense fallback={<Skeleton variant="rounded" height={200} />}>
         <AllRequests />
       </Suspense>
     </>

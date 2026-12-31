@@ -21,6 +21,12 @@
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.150",
+    "@emotion/cache": "^11.14.0",
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "@mui/icons-material": "^9.6.0",
+    "@mui/material": "^9.6.0",
+    "@mui/material-nextjs": "^9.6.0",
     "@neondatabase/serverless": "^1.2.2",
     "ai": "^7.1.23",
     "next": "16.5.3",
@@ -29,7 +35,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/pdfkit": "^0.17.7",
     "@types/react": "^19",
@@ -38,7 +43,6 @@
     "eslint-config-next": "16.5.3",
     "exceljs": "^4.4.0",
     "pdfkit": "^0.21.0",
-    "tailwindcss": "4.3.3",
     "tsx": "^4.23.18",
     "typescript": "^5"
   }

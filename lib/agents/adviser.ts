@@ -11,13 +11,13 @@ import {
 } from "../../data/company-rules";
 import { aiSettings } from "../ai/model";
 import { formatDate, formatDollars } from "../format";
-import type { Detail, PaperFile, ReaderResult } from "./reader";
+import type { Detail, ReaderResult, Source } from "./reader";
 import { getKnownValue, type BusinessMatch, type RuleResult } from "./rules";
 
 export type Advice = {
   suggestion: Suggestion;
   summary: string;
-  reasons: { ruleId: RuleId; text: string; sources: PaperFile[] }[];
+  reasons: { ruleId: RuleId; text: string; sources: Source[] }[];
 };
 
 // Decline wins over refer, and refer wins over quote.
@@ -39,19 +39,19 @@ function getRulesToExplain(rules: RuleResult[]) {
 }
 
 // Lists the papers that some details came from, without repeats.
-function getFiles(details: (Detail<string> | Detail<number>)[]): PaperFile[] {
+function getFiles(details: (Detail<string> | Detail<number>)[]): Source[] {
   const files = details.flatMap((detail) => (detail && "file" in detail ? [detail.file] : []));
   return [...new Set(files)];
 }
 
 // Finds the papers behind each rule, so AI never has to name a source itself.
-function getSources(result: ReaderResult, ruleId: RuleId): PaperFile[] {
+function getSources(result: ReaderResult, ruleId: RuleId): Source[] {
   const { companyName, businessType, startDate, buildings, claimCount, claims } = result;
   const values = buildings.map((building) => building.value);
   const years = buildings.map((building) => building.yearBuilt);
   const claimDetails = [claimCount, ...claims.map((claim) => claim.date)];
 
-  const sources: Record<RuleId, PaperFile[]> = {
+  const sources: Record<RuleId, Source[]> = {
     "required-details": getFiles([
       companyName,
       businessType,

@@ -4,6 +4,7 @@
 import { existsSync } from "node:fs";
 import { readPapers } from "../lib/agents/reader";
 import { getAiErrorMessage } from "../lib/ai/model";
+import { loadSample } from "./load-sample";
 
 async function main() {
   const sample = process.argv[2];
@@ -15,7 +16,7 @@ async function main() {
   }
 
   try {
-    console.log(JSON.stringify(await readPapers(folder), null, 2));
+    console.log(JSON.stringify(await readPapers(loadSample(folder).papers), null, 2));
   } catch (error) {
     console.error(getAiErrorMessage(error));
     process.exitCode = 1;

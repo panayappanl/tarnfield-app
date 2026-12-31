@@ -7,6 +7,7 @@ import { findProblems } from "../lib/agents/checker";
 import { readPapers } from "../lib/agents/reader";
 import { checkRules } from "../lib/agents/rules";
 import { getAiErrorMessage } from "../lib/ai/model";
+import { loadSample } from "./load-sample";
 
 async function main() {
   const sample = process.argv[2];
@@ -18,7 +19,7 @@ async function main() {
   }
 
   try {
-    const result = await readPapers(folder);
+    const result = await readPapers(loadSample(folder).papers);
     const problems = findProblems(result);
     const { match, rules } = await checkRules(result, problems);
     if (problems.length > 0 || !match) {

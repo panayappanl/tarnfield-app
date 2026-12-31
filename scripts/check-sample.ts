@@ -1,10 +1,11 @@
 // Runs the reader and then the checker on one sample.
 // Run it with: npm run check -- delmar-print-works
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { checkDetails } from "../lib/agents/checker";
 import { readPapers } from "../lib/agents/reader";
 import { getAiErrorMessage } from "../lib/ai/model";
+import { loadSample } from "./load-sample";
 
 async function main() {
   const sample = process.argv[2];
@@ -16,8 +17,8 @@ async function main() {
   }
 
   try {
-    const { brokerName } = JSON.parse(readFileSync(`${folder}/email.json`, "utf8"));
-    const { problems, email } = await checkDetails(await readPapers(folder), brokerName);
+    const { brokerName, papers } = loadSample(folder);
+    const { problems, email } = await checkDetails(await readPapers(papers), brokerName);
 
     if (!email) {
       console.log("All required details are there. No email needed.");

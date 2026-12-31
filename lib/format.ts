@@ -1,14 +1,15 @@
 // Turns values and file names into words that people can read.
 
-import type { PaperFile } from "./agents/reader";
+import type { Source } from "./agents/reader";
 
-export const paperNames: Record<PaperFile, string> = {
+export const paperNames: Record<Source, string> = {
   "email.json": "the email",
   "application.pdf": "the application",
   "locations.xlsx": "the list of locations",
   "claims.pdf": "the claims history",
   "covering-note.pdf": "the covering note",
   "broker-reply.json": "the broker's reply",
+  "person's correction": "our own correction",
 };
 
 export function formatDollars(amount: number) {

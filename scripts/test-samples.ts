@@ -3,8 +3,8 @@
 // Run it with: npm run test:samples
 
 import { readFileSync } from "node:fs";
-import { runAgents, type RunResult } from "../lib/agents/run";
-import { getAiErrorMessage } from "../lib/ai/model";
+import { runAllAgents, type RunResult } from "../lib/agents/run";
+import { loadSample } from "./load-sample";
 
 const PAUSE_MS = 5000; // at most 12 AI calls a minute
 
@@ -15,8 +15,8 @@ const expectedResults: Record<string, Expected> = JSON.parse(
 ).results;
 
 // Lists what led to the outcome, to explain a failed test.
-function explain({ records }: RunResult) {
-  const lines: string[] = [];
+function explain({ error, records }: RunResult) {
+  const lines: string[] = error ? [error] : [];
   for (const record of records) {
     if (record.agent === "checker") {
       for (const { detail, building, problem, conflictingValues } of record.output.problems) {
@@ -37,35 +37,27 @@ function explain({ records }: RunResult) {
 async function main() {
   const tests = Object.entries(expectedResults).flatMap(([sample, { first, afterReply }]) => {
     const folder = `data/samples/${sample}`;
-    const firstTest = { name: sample, folder, expected: first, brokerReply: undefined };
+    const firstTest = { name: sample, folder, expected: first, withReply: false };
     if (!afterReply) return [firstTest];
-    const brokerReply = readFileSync(`${folder}/broker-reply.json`, "utf8");
-    return [firstTest, { name: `${sample} + reply`, folder, expected: afterReply, brokerReply }];
+    return [firstTest, { name: `${sample} + reply`, folder, expected: afterReply, withReply: true }];
   });
 
   const table = [];
   const failures: string[] = [];
 
   // One at a time, to stay inside the free limit.
-  for (const { name, folder, expected, brokerReply } of tests) {
-    let actual = "error";
-    let why: string[] = [];
-    try {
-      // The expected result is never passed to the agents.
-      const run = await runAgents({ folder, brokerReply, pauseMs: PAUSE_MS });
-      actual = run.outcome;
-      why = explain(run);
-      console.log(name);
-      for (const { agent, startedAt, durationMs, model } of run.records) {
-        console.log(`  ${agent.padEnd(8)} ${startedAt} ${String(durationMs).padStart(6)}ms  ${model ?? "no AI needed"}`);
-      }
-    } catch (error) {
-      why = [getAiErrorMessage(error)];
+  for (const { name, folder, expected, withReply } of tests) {
+    // The expected result is never passed to the agents.
+    const run = await runAllAgents({ ...loadSample(folder, withReply), pauseMs: PAUSE_MS });
+    const actual = run.outcome;
+    console.log(name);
+    for (const { agent, startedAt, durationMs, model } of run.records) {
+      console.log(`  ${agent.padEnd(8)} ${startedAt} ${String(durationMs).padStart(6)}ms  ${model ?? "no AI needed"}`);
     }
 
     const passed = actual === expected;
     table.push({ sample: name, expected, actual, result: passed ? "PASS" : "FAIL" });
-    if (!passed) failures.push(`${name}:\n  - ${why.join("\n  - ")}`);
+    if (!passed) failures.push(`${name}:\n  - ${explain(run).join("\n  - ")}`);
   }
 
   console.table(table);

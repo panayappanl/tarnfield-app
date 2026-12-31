@@ -6,13 +6,13 @@ import { z } from "zod";
 import { requiredBuildingDetails, requiredRequestDetails } from "../../data/company-rules";
 import { aiSettings } from "../ai/model";
 import { formatDate, formatDollars, paperNames } from "../format";
-import type { Detail, PaperFile, ReaderResult } from "./reader";
+import type { Detail, ReaderResult, Source } from "./reader";
 
 export type Problem = {
   detail: string;
   building: string | null; // null when the detail is about the whole request
   problem: "missing" | "conflict";
-  conflictingValues: { value: string | number; file: PaperFile }[]; // empty when missing
+  conflictingValues: { value: string | number; file: Source }[]; // empty when missing
 };
 
 const emailSchema = z.object({ subject: z.string(), message: z.string() });

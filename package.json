@@ -13,10 +13,15 @@
     "check": "tsx --env-file=.env.local scripts/check-sample.ts",
     "rules": "tsx --env-file=.env.local scripts/rules-sample.ts",
     "advise": "tsx --env-file=.env.local scripts/advise-sample.ts",
-    "test:samples": "tsx --env-file=.env.local scripts/test-samples.ts"
+    "test:samples": "tsx --env-file=.env.local scripts/test-samples.ts",
+    "db:time": "tsx --env-file=.env.local scripts/db-time.ts",
+    "db:setup": "tsx --env-file=.env.local scripts/db-setup.ts",
+    "db:seed": "tsx --env-file=.env.local scripts/db-seed.ts",
+    "test:delmar": "tsx --env-file=.env.local scripts/test-delmar.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.150",
+    "@neondatabase/serverless": "^1.2.2",
     "ai": "^7.1.23",
     "next": "16.5.3",
     "react": "19.3.1",

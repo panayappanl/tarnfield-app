@@ -17,7 +17,7 @@ import {
 import { aiSettings } from "../ai/model";
 import { formatDollars } from "../format";
 import type { Problem } from "./checker";
-import type { Detail, ReaderResult } from "./reader";
+import { correctionSource, type Detail, type ReaderResult } from "./reader";
 
 // "ask-broker" means a detail is missing or in conflict, so the rule cannot be finished.
 type RuleOutcome = "pass" | "refer" | "decline" | "ask-broker";
@@ -136,12 +136,18 @@ const instructions = `You match a business to one business type for an insurance
 export async function checkRules(
   result: ReaderResult,
   problems: Problem[],
-): Promise<{ match: BusinessMatch | null; rules: RuleResult[] }> {
+): Promise<{ match: BusinessMatch | null; matchedByAi: boolean; rules: RuleResult[] }> {
   const { companyName, businessType } = result;
 
   // With no clear business type there is nothing for AI to match.
   if (!businessType || "conflict" in businessType) {
-    return { match: null, rules: runRules(result, problems, null) };
+    return { match: null, matchedByAi: false, rules: runRules(result, problems, null) };
+  }
+
+  // A person's choice is used as it is.
+  if (businessType.file === correctionSource) {
+    const match = { businessType: businessType.value, reason: "Chosen by a person." };
+    return { match, matchedByAi: false, rules: runRules(result, problems, match.businessType) };
   }
 
   const { toolResults } = await generateText({
@@ -156,7 +162,11 @@ export async function checkRules(
       runRules: tool({
         description: "Runs all company rules for the chosen business type.",
         inputSchema: matchSchema,
-        execute: async (match) => ({ match, rules: runRules(result, problems, match.businessType) }),
+        execute: async (match) => ({
+          match,
+          matchedByAi: true,
+          rules: runRules(result, problems, match.businessType),
+        }),
       }),
     },
     toolChoice: "required", // the AI must call the tool

@@ -2,9 +2,7 @@
 // Each run adds fresh copies. It never changes or deletes anything.
 // Run it with: npm run db:seed (this also loads .env.local)
 
-import { addSample } from "./add-sample";
-
-const samples = ["delmar-print-works", "tolland-furniture", "orrin-cold-storage", "benning-hotels"];
+import { addSample, samples } from "../lib/samples";
 
 async function main() {
   try {

@@ -14,13 +14,15 @@ import { isPaperFile, replyFile, type Paper, type PaperFile, type ReaderResult }
 import { runAllAgents, type AgentRecord, type RunResult } from "./agents/run";
 import { aiSettings, getAiErrorMessage } from "./ai/model";
 import { withTransaction } from "./db/client";
-import { maxAiRunsPerHour, maxNewRequestsPerHour } from "./limits";
+import { maxAiRunsPerHour, maxNewRequestsPerHour, maxSampleLoadsPerHour } from "./limits";
 import { toPolicyDetails } from "./policy-system";
+import { addSample, samples } from "./samples";
 import type { Status } from "./status";
 
 const CORRECTED = "corrected a detail";
 const REPLIED = "replied";
 const ADDED = "added a new request";
+const LOADED = "loaded this sample";
 
 const emailSchema = z.object({
   subject: z.string().trim().min(1, "The email needs a subject."),
@@ -121,23 +123,29 @@ export function getRunDetails(records: AgentRecord[]): ReaderResult {
 
 // ---- Limits per hour, for all visitors together ----
 
-// Stops if the limit for the last hour is reached. The history says what was used.
-async function checkHourlyLimit(client: Client, kind: "new requests" | "AI runs") {
-  const max = kind === "AI runs" ? maxAiRunsPerHour : maxNewRequestsPerHour;
+// actions: the history rows that count. rows: how many of them one use adds.
+const hourlyLimits = {
   // A broker's reply and a correction also start the agents.
-  const actions = kind === "AI runs" ? ["started", REPLIED, CORRECTED] : [ADDED];
+  "AI runs": { max: maxAiRunsPerHour, actions: ["started", REPLIED, CORRECTED], rows: 1 },
+  "new requests": { max: maxNewRequestsPerHour, actions: [ADDED], rows: 1 },
+  "sample loads": { max: maxSampleLoadsPerHour, actions: [LOADED], rows: samples.length },
+};
+
+// Stops if the limit for the last hour is reached. The history says what was used.
+async function checkHourlyLimit(client: Client, kind: keyof typeof hourlyLimits) {
+  const { max, actions, rows: rowsPerUse } = hourlyLimits[kind];
 
   // One at a time, so two people cannot both take the last place.
   await client.query("SELECT pg_advisory_xact_lock(1)");
   // Each agent also has its own "started" row, so count only the row for the whole run.
-  // If there is a row at place "max", the limit is reached until that row is an hour old.
+  // If there is a row at the last allowed place, the limit is reached until that row is an hour old.
   const { rows } = await client.query(
     `SELECT ceil(extract(epoch FROM created_at + interval '1 hour' - now()) / 60)::int AS minutes
      FROM history
      WHERE action = ANY($1) AND (action <> 'started' OR actor_name = 'agents')
        AND created_at > now() - interval '1 hour'
      ORDER BY created_at DESC OFFSET $2 LIMIT 1`,
-    [actions, max - 1],
+    [actions, max * rowsPerUse - 1],
   );
   if (rows.length > 0) {
     const minutes = Math.max(1, rows[0].minutes);
@@ -303,6 +311,23 @@ export async function createRequest(request: NewRequest, papers: NewPaper[], per
       details: { broker, company, subject, papers: papers.map((paper) => paper.name) },
     });
     return requestId;
+  });
+}
+
+// Adds new copies of the 4 samples, as if they had just arrived. Old requests stay as they are.
+export async function loadSamples(personName: string) {
+  const name = check(nameSchema, personName);
+
+  return withTransaction(async (client) => {
+    await checkHourlyLimit(client, "sample loads");
+    const receivedAt = new Date();
+    let delmarId: number | null = null; // the guide starts with this one
+    for (const sample of samples) {
+      const requestId = await addSample(client, sample, receivedAt);
+      if (sample === "delmar-print-works") delmarId = requestId;
+      await addHistory(client, requestId, { actorType: "person", actorName: name, action: LOADED, details: { sample } });
+    }
+    return delmarId;
   });
 }
 

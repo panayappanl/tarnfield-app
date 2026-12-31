@@ -5,6 +5,7 @@ import type { PaperFile } from "./agents/reader";
 
 // For everyone together, because all visitors share one AI limit.
 export const maxNewRequestsPerHour = 10;
+export const maxSampleLoadsPerHour = 3; // one load adds all 4 samples
 export const maxAiRunsPerHour = 20; // one run is all four agents, about 3 AI calls
 
 export const maxUploadMb = 4;

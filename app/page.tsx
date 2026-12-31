@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { Suspense } from "react";
+import { permissions } from "@/lib/people";
 import { getInbox, type InboxRequest } from "@/lib/inbox";
 import { getCurrentPerson } from "@/lib/session";
 import { firstFilter, isInFilter, statuses, type Filter } from "@/lib/status";
+import { DemoGuide } from "./ui/demo-guide";
+import { LoadSamples } from "./ui/load-samples";
 import { StatusBadge } from "./ui/status-badge";
 
 const filters: Filter[] = ["needs action", "all", ...statuses];
@@ -56,6 +59,7 @@ async function Inbox({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
 
   return (
     <>
+      {permissions[role].includes("add request") && <LoadSamples />}
       <nav aria-label="Filter by status" className="mt-6 flex flex-wrap gap-2">
         {filters.map((filter) => (
           <Link
@@ -113,6 +117,7 @@ export default function HomePage({ searchParams }: PageProps<"/">) {
     <>
       <h1 className="text-2xl font-semibold tracking-tight">Stand-in inbox</h1>
       <p className="mt-1 text-slate-600">Sample requests from brokers. This is not a real mailbox.</p>
+      <DemoGuide />
       <Suspense fallback={<p className="mt-6 text-slate-600">Loading requests…</p>}>
         <Inbox searchParams={searchParams} />
       </Suspense>

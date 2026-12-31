@@ -28,7 +28,7 @@ async function main() {
   // Imported here so a missing DATABASE_URL is caught below.
   const { withTransaction } = await import("../lib/db/client");
   const { addBrokerReply, decide, getHistory, runAgents, sendBrokerEmail } = await import("../lib/requests");
-  const { addSample } = await import("./add-sample");
+  const { addSample } = await import("../lib/samples");
 
   const id = await withTransaction((client) => addSample(client, "delmar-print-works"));
   console.log(`Added Delmar as request ${id}\n`);

@@ -1,0 +1,9 @@
+{
+  "note": "For testing only. The app and the AI must never read this file.",
+  "results": {
+    "delmar-print-works": { "first": "ask-broker", "afterReply": "quote" },
+    "tolland-furniture": { "first": "quote" },
+    "orrin-cold-storage": { "first": "decline" },
+    "benning-hotels": { "first": "refer" }
+  }
+}

@@ -23,6 +23,9 @@ export type AgentRecord = {
   | { agent: "adviser"; output: Advice }
 );
 
+export const agentNames = ["reader", "checker", "rules", "adviser"] as const;
+export type AgentName = (typeof agentNames)[number];
+
 export type RunResult = {
   outcome: Suggestion | "ask-broker" | "failed"; // never the final decision
   error: string | null;
@@ -34,6 +37,7 @@ type RunOptions = {
   brokerName: string;
   corrections?: Correction[];
   details?: ReaderResult; // if given, the reader is skipped and these are used
+  onStart?: (agent: AgentName) => Promise<void>; // called when each agent starts
   pauseMs?: number; // how long to wait after each step that used AI
 };
 
@@ -47,7 +51,7 @@ export async function runAllAgents(options: RunOptions): Promise<RunResult> {
 }
 
 async function runSteps(
-  { papers, brokerName, corrections = [], details, pauseMs = 0 }: RunOptions,
+  { papers, brokerName, corrections = [], details, onStart, pauseMs = 0 }: RunOptions,
   records: AgentRecord[],
 ): Promise<Suggestion | "ask-broker"> {
   // Runs one step and notes when it started and how long it took.
@@ -66,6 +70,7 @@ async function runSteps(
 
   let current = details;
   if (!current) {
+    await onStart?.("reader");
     const reader = await time(() => readPapers(papers));
     await save({ agent: "reader", model, ...reader });
     current = reader.output;
@@ -79,16 +84,19 @@ async function runSteps(
   }
 
   const result = current;
+  await onStart?.("checker");
   const checker = await time(() => checkDetails(result, brokerName));
   await save({ agent: "checker", model: checker.output.email ? model : null, ...checker });
 
   const { problems } = checker.output;
+  await onStart?.("rules");
   const rules = await time(() => checkRules(result, problems));
   const { match, matchedByAi } = rules.output;
   await save({ agent: "rules", model: matchedByAi ? model : null, ...rules });
 
   if (problems.length > 0 || !match) return "ask-broker";
 
+  await onStart?.("adviser");
   const adviser = await time(() => getAdvice(result, match, rules.output.rules));
   await save({ agent: "adviser", model, ...adviser });
   return adviser.output.suggestion;

@@ -58,6 +58,17 @@ CREATE TABLE IF NOT EXISTS decisions (
   FOREIGN KEY (agent_run_id, request_id) REFERENCES agent_runs (id, request_id)
 );
 
+-- The stand-in policy system: copies of checked details. It is not a real system.
+CREATE TABLE IF NOT EXISTS policy_records (
+  id           integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  request_id   integer NOT NULL REFERENCES requests (id),
+  agent_run_id integer NOT NULL UNIQUE, -- the same details can only be sent once
+  details      jsonb NOT NULL, -- PolicyDetails, from lib/policy-system.ts
+  sent_by      text NOT NULL CHECK (sent_by ~ '\S'),
+  sent_at      timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (agent_run_id, request_id) REFERENCES agent_runs (id, request_id)
+);
+
 -- Everything that happened to a request. Rows can only be added.
 CREATE TABLE IF NOT EXISTS history (
   id         integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

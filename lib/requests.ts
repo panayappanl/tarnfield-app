@@ -10,28 +10,31 @@ import {
   type Correction,
   type RequestField,
 } from "./agents/corrections";
-import { isPaperFile, replyFile, type Paper, type ReaderResult } from "./agents/reader";
+import { isPaperFile, replyFile, type Paper, type PaperFile, type ReaderResult } from "./agents/reader";
 import { runAllAgents, type AgentRecord, type RunResult } from "./agents/run";
 import { aiSettings, getAiErrorMessage } from "./ai/model";
 import { withTransaction } from "./db/client";
-
-export type Status =
-  | "new"
-  | "reading"
-  | "waiting for broker"
-  | "ready for decision"
-  | "with senior"
-  | "decided"
-  | "failed";
+import { maxAiRunsPerHour, maxNewRequestsPerHour } from "./limits";
+import { toPolicyDetails } from "./policy-system";
+import type { Status } from "./status";
 
 const CORRECTED = "corrected a detail";
 const REPLIED = "replied";
+const ADDED = "added a new request";
 
 const emailSchema = z.object({
   subject: z.string().trim().min(1, "The email needs a subject."),
   message: z.string().trim().min(1, "The email needs a message."),
 });
 const nameSchema = z.string().trim().min(1, "A person's name is needed.");
+const text = (label: string, max: number) =>
+  z.string().trim().min(1, `${label} is needed.`).max(max, `${label} is too long.`);
+const newRequestSchema = z.object({
+  broker: text("The broker", 100),
+  company: text("The company", 100),
+  subject: text("The subject", 200),
+  message: text("The message", 5000),
+});
 const decisionSchema = z.object({
   choice: z.enum(["quote", "decline", "refer"]),
   name: nameSchema,
@@ -40,6 +43,8 @@ const decisionSchema = z.object({
 });
 
 export type Email = z.infer<typeof emailSchema>;
+export type NewRequest = z.infer<typeof newRequestSchema>;
+export type NewPaper = { name: PaperFile; type: string; content: Buffer };
 export type Decision = z.infer<typeof decisionSchema>;
 
 // Checks input and gives a clear error if it is not valid.
@@ -96,13 +101,50 @@ async function getLatestRun(client: Client, requestId: number) {
   return rows[0] as { id: number; records: AgentRecord[] };
 }
 
+// The server stops after 5 minutes. So if nothing was added for 6 minutes, the run has died.
+async function isStuck(client: Client, requestId: number) {
+  const { rows } = await client.query(
+    "SELECT max(created_at) < now() - interval '6 minutes' AS stuck FROM history WHERE request_id = $1",
+    [requestId],
+  );
+  return rows[0].stuck === true;
+}
+
 // Gets the details from a run, with people's corrections if there are any.
-function getRunDetails(records: AgentRecord[]): ReaderResult {
+export function getRunDetails(records: AgentRecord[]): ReaderResult {
   const record = records.findLast(({ agent }) => agent === "reader" || agent === "corrections");
   if (!record || (record.agent !== "reader" && record.agent !== "corrections")) {
     throw new Error("The papers have not been read yet.");
   }
   return record.output;
+}
+
+// ---- Limits per hour, for all visitors together ----
+
+// Stops if the limit for the last hour is reached. The history says what was used.
+async function checkHourlyLimit(client: Client, kind: "new requests" | "AI runs") {
+  const max = kind === "AI runs" ? maxAiRunsPerHour : maxNewRequestsPerHour;
+  // A broker's reply and a correction also start the agents.
+  const actions = kind === "AI runs" ? ["started", REPLIED, CORRECTED] : [ADDED];
+
+  // One at a time, so two people cannot both take the last place.
+  await client.query("SELECT pg_advisory_xact_lock(1)");
+  // Each agent also has its own "started" row, so count only the row for the whole run.
+  // If there is a row at place "max", the limit is reached until that row is an hour old.
+  const { rows } = await client.query(
+    `SELECT ceil(extract(epoch FROM created_at + interval '1 hour' - now()) / 60)::int AS minutes
+     FROM history
+     WHERE action = ANY($1) AND (action <> 'started' OR actor_name = 'agents')
+       AND created_at > now() - interval '1 hour'
+     ORDER BY created_at DESC OFFSET $2 LIMIT 1`,
+    [actions, max - 1],
+  );
+  if (rows.length > 0) {
+    const minutes = Math.max(1, rows[0].minutes);
+    throw new Error(
+      `This demo allows ${max} ${kind} an hour, and they are used up. Try again in about ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+    );
+  }
 }
 
 // ---- Running the agents ----
@@ -220,6 +262,11 @@ async function runAndSave(
     run = await runAllAgents({
       ...input,
       ...(correction && { details, corrections: [correction] }),
+      // The page reads these rows to show which agent is working.
+      onStart: (agent) =>
+        withTransaction((client) =>
+          addHistory(client, requestId, { actorType: "agent", actorName: agent, action: "started" }),
+        ),
       pauseMs,
     });
   } catch (error) {
@@ -230,11 +277,44 @@ async function runAndSave(
 
 // ---- What the app can do ----
 
-// Runs the agents on a new request, or tries again after a failure.
+// Saves a new request with its email and papers. The agents do not start by themselves.
+export async function createRequest(request: NewRequest, papers: NewPaper[], personName: string) {
+  const { broker, company, subject, message } = check(newRequestSchema, request);
+  const name = check(nameSchema, personName);
+
+  return withTransaction(async (client) => {
+    await checkHourlyLimit(client, "new requests");
+    const { rows } = await client.query(
+      "INSERT INTO requests (broker, company, subject) VALUES ($1, $2, $3) RETURNING id",
+      [broker, company, subject],
+    );
+    const requestId: number = rows[0].id;
+    await addMessage(client, requestId, "from broker", { subject, message });
+    for (const paper of papers) {
+      await client.query(
+        "INSERT INTO papers (request_id, file_name, file_type, file_content) VALUES ($1, $2, $3, $4)",
+        [requestId, paper.name, paper.type, paper.content],
+      );
+    }
+    await addHistory(client, requestId, {
+      actorType: "person",
+      actorName: name,
+      action: ADDED,
+      details: { broker, company, subject, papers: papers.map((paper) => paper.name) },
+    });
+    return requestId;
+  });
+}
+
+// Runs the agents on a new request, or tries again after a failure or a run that stopped halfway.
 // pauseMs is the wait after each AI step, used by test scripts to stay inside the free limit.
 export async function runAgents(requestId: number, pauseMs = 0) {
   await withTransaction(async (client) => {
-    await lockRequest(client, requestId, ["new", "failed"]);
+    const { status } = await lockRequest(client, requestId, ["new", "failed", "reading"]);
+    if (status === "reading" && !(await isStuck(client, requestId))) {
+      throw new Error("The agents are already working on this request.");
+    }
+    await checkHourlyLimit(client, "AI runs");
     await setStatus(client, requestId, "reading");
     await addHistory(client, requestId, { actorType: "agent", actorName: "agents", action: "started" });
   });
@@ -264,6 +344,7 @@ export async function addBrokerReply(requestId: number, reply: Email, pauseMs = 
 
   await withTransaction(async (client) => {
     const { broker } = await lockRequest(client, requestId, ["waiting for broker"]);
+    await checkHourlyLimit(client, "AI runs");
     await addMessage(client, requestId, "from broker", checkedReply);
     await setStatus(client, requestId, "reading");
     await addHistory(client, requestId, {
@@ -291,6 +372,7 @@ export async function correctDetail(requestId: number, input: CorrectionInput) {
 
   const { details, correction } = await withTransaction(async (client) => {
     await lockRequest(client, requestId, ["waiting for broker", "ready for decision", "with senior"]);
+    await checkHourlyLimit(client, "AI runs");
     const details = getRunDetails((await getLatestRun(client, requestId)).records);
 
     // Remember the address, to find the same building if the papers are read again.
@@ -349,6 +431,35 @@ export async function decide(requestId: number, agentRunId: number, decision: De
       details: { decisionId: rows[0].id, agentRunId, aiSuggestion, choice, role, reason },
     });
     return { status: newStatus };
+  });
+}
+
+// Saves a copy of the checked details in the stand-in policy system.
+// agentRunId is the run the person was looking at.
+export async function sendToPolicySystem(requestId: number, agentRunId: number, personName: string) {
+  const name = check(nameSchema, personName);
+
+  await withTransaction(async (client) => {
+    await lockRequest(client, requestId, ["ready for decision", "with senior", "decided"]);
+    const run = await getLatestRun(client, requestId);
+    if (run.id !== agentRunId) throw new Error("The details have changed. Please read them again first.");
+    const checker = run.records.find((record) => record.agent === "checker");
+    if (!checker || checker.output.problems.length > 0) {
+      throw new Error("Some details are still missing or in conflict.");
+    }
+
+    const { rows } = await client.query(
+      `INSERT INTO policy_records (request_id, agent_run_id, details, sent_by) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (agent_run_id) DO NOTHING RETURNING id`,
+      [requestId, agentRunId, JSON.stringify(toPolicyDetails(getRunDetails(run.records))), name],
+    );
+    if (rows.length === 0) throw new Error("These details were already sent.");
+    await addHistory(client, requestId, {
+      actorType: "person",
+      actorName: name,
+      action: "sent details to the policy system",
+      details: { policyRecordId: rows[0].id, agentRunId, note: "Stand-in policy system: no real system was used." },
+    });
   });
 }
 

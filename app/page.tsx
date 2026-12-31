@@ -1,69 +1,121 @@
-import Image from "next/image";
+// The home page: an inbox with all requests, filtered by status.
 
-export default function Home() {
+import Link from "next/link";
+import { Suspense } from "react";
+import { getInbox, type InboxRequest } from "@/lib/inbox";
+import { getCurrentPerson } from "@/lib/session";
+import { firstFilter, isInFilter, statuses, type Filter } from "@/lib/status";
+import { StatusBadge } from "./ui/status-badge";
+
+const filters: Filter[] = ["needs action", "all", ...statuses];
+
+function formatWaiting(minutes: number) {
+  const format = (count: number, unit: string) => `${count} ${unit}${count === 1 ? "" : "s"}`;
+  if (minutes < 60) return format(Math.max(minutes, 0), "minute");
+  if (minutes < 60 * 24) return format(Math.floor(minutes / 60), "hour");
+  return format(Math.floor(minutes / 60 / 24), "day");
+}
+
+// The columns line up with the heading row on wide screens.
+const columns = "md:grid md:grid-cols-[1fr_1fr_2fr_4rem_11rem_6rem] md:items-center md:gap-4";
+
+function RequestRow({ request }: { request: InboxRequest }) {
+  const { id, broker, company, subject, status, paperCount, waitingMinutes } = request;
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <Link
+      href={`/requests/${id}`}
+      className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-700 ${columns}`}
+    >
+      <span className="w-full min-w-0 text-slate-600 md:w-auto">{broker}</span>
+      <span className={`w-full min-w-0 md:w-auto ${company ? "font-medium" : "text-slate-500"}`}>
+        {company ?? "Company not read yet"}
+      </span>
+      <span className="w-full min-w-0 md:w-auto">{subject}</span>
+      <span className="text-slate-600">
+        {paperCount}
+        <span className="md:sr-only"> {paperCount === 1 ? "paper" : "papers"}</span>
+      </span>
+      <span>
+        <StatusBadge status={status} />
+      </span>
+      <span className="text-slate-600">{status === "decided" ? "Done" : formatWaiting(waitingMinutes)}</span>
+    </Link>
+  );
+}
+
+async function Inbox({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
+  const [{ role }, { status }, requests] = await Promise.all([
+    getCurrentPerson(),
+    searchParams,
+    getInbox(),
+  ]);
+
+  // Without a filter in the address, each role starts with its own work.
+  const current = filters.find((filter) => filter === status) ?? firstFilter[role];
+  const shown = requests.filter((request) => isInFilter(request.status, current));
+
+  return (
+    <>
+      <nav aria-label="Filter by status" className="mt-6 flex flex-wrap gap-2">
+        {filters.map((filter) => (
+          <Link
+            key={filter}
+            href={{ pathname: "/", query: { status: filter } }}
+            aria-current={filter === current ? "page" : undefined}
+            className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+              filter === current
+                ? "border-teal-800 bg-teal-800 text-white"
+                : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
+            }`}
+          >
+            <span className="first-letter:uppercase">{filter}</span>
+            <span>{requests.filter((request) => isInFilter(request.status, filter)).length}</span>
+          </Link>
+        ))}
+      </nav>
+
+      <div className="mt-4 rounded-lg border border-slate-200 bg-white">
+        {shown.length === 0 ? (
+          <p className="px-4 py-10 text-center text-slate-600">
+            No requests here right now.{" "}
+            {current !== "all" && (
+              <Link href="/?status=all" className="text-teal-800 underline underline-offset-2">
+                See all requests
+              </Link>
+            )}
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+        ) : (
+          <>
+            <div aria-hidden className={`hidden border-b border-slate-200 px-4 py-2 text-sm text-slate-600 ${columns}`}>
+              <span>Broker</span>
+              <span>Company</span>
+              <span>Subject</span>
+              <span>Papers</span>
+              <span>Status</span>
+              <span>Waiting</span>
+            </div>
+            <ul className="divide-y divide-slate-200">
+              {shown.map((request) => (
+                <li key={request.id}>
+                  <RequestRow request={request} />
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+export default function HomePage({ searchParams }: PageProps<"/">) {
+  return (
+    <>
+      <h1 className="text-2xl font-semibold tracking-tight">Stand-in inbox</h1>
+      <p className="mt-1 text-slate-600">Sample requests from brokers. This is not a real mailbox.</p>
+      <Suspense fallback={<p className="mt-6 text-slate-600">Loading requests…</p>}>
+        <Inbox searchParams={searchParams} />
+      </Suspense>
+    </>
   );
 }

@@ -3,10 +3,10 @@
 // It does not open files itself. lib/requests.ts loads the papers from the database.
 
 import { generateText, Output } from "ai";
-import ExcelJS from "exceljs";
 import { z } from "zod";
 import { businessTypes } from "../../data/company-rules";
 import { aiSettings } from "../ai/model";
+import { readSpreadsheet } from "../spreadsheet";
 
 // The broker's replies are treated as one more paper.
 export const replyFile = "broker-reply.json";
@@ -121,6 +121,18 @@ const hasText = (slot: { quote: string }) => slot.quote.trim() !== "";
 const hasDigit = (slot: { quote: string }) => /\d/.test(slot.quote);
 const hasSameNumber = (slot: Slot<number>) => slot.quote.includes(String(slot.value));
 
+// A paper may name only part of an address, such as "Dayton" for "410 Foundry Street, Dayton, OH".
+// That does not disagree with the full address, so the shorter one is left out.
+function removePartAddresses(slots: Record<string, Slot<string> | null>) {
+  // Spaces around every word, so "12 Main" is not found inside "112 Main".
+  const getWords = (address: string) => ` ${(address.toLowerCase().match(/[a-z0-9]+/g) ?? []).join(" ")} `;
+  const all = Object.values(slots).flatMap((slot) => (slot ? [getWords(slot.value)] : []));
+  const isPart = (words: string) => all.some((other) => other.length > words.length && other.includes(words));
+  return Object.fromEntries(
+    Object.entries(slots).map(([file, slot]) => [file, slot && isPart(getWords(slot.value)) ? null : slot]),
+  );
+}
+
 // Turns the slots from the AI into one value, a conflict or null.
 // Values that their own quote does not support are ignored.
 function toDetail<T>(
@@ -161,21 +173,6 @@ export function getTotalValue(buildings: ReaderResult["buildings"]) {
   return buildings.length > 0 ? total : null;
 }
 
-// Turns the first sheet into plain text, one line per row.
-async function readSpreadsheet(content: Buffer) {
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(new Uint8Array(content).buffer);
-  const lines: string[] = [];
-  workbook.worksheets[0].eachRow((row) => {
-    const cells: string[] = [];
-    row.eachCell({ includeEmpty: true }, (cell) => {
-      cells.push(cell.text);
-    });
-    lines.push(cells.join(" | "));
-  });
-  return lines.join("\n");
-}
-
 // Gets one paper ready to send. PDFs are sent as files, the rest as text.
 async function preparePaper({ file, content }: Paper) {
   const label = { type: "text" as const, text: `Paper: ${file}` };
@@ -186,7 +183,9 @@ async function preparePaper({ file, content }: Paper) {
       { type: "file" as const, mediaType: "application/pdf", data: content, filename: file },
     ];
   }
-  const words = file.endsWith(".xlsx") ? await readSpreadsheet(content) : content.toString("utf8");
+  const words = file.endsWith(".xlsx")
+    ? (await readSpreadsheet(content)).map((cells) => cells.join(" | ")).join("\n")
+    : content.toString("utf8");
   return [label, { type: "text" as const, text: words }];
 }
 
@@ -201,7 +200,7 @@ export async function readPapers(papers: Paper[]): Promise<ReaderResult> {
   });
 
   const buildings = output.buildings.map((building) => ({
-    address: toDetail(building.address),
+    address: toDetail(removePartAddresses(building.address)),
     value: toDetail(building.value, hasDigit),
     yearBuilt: toDetail(building.yearBuilt, hasSameNumber),
   }));

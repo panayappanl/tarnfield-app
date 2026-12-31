@@ -1,10 +1,12 @@
 "use client";
 
 // Puts the request page together and runs the actions.
-// The card at the top always shows only the next thing to do.
+// The card on the left shows only the next thing to do. The details and papers are on the right.
+// On a small screen they are below each other.
 
 import Alert from "@mui/material/Alert";
 import AlertTitle from "@mui/material/AlertTitle";
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
 import CardContent from "@mui/material/CardContent";
@@ -199,37 +201,46 @@ export function RequestView({ request, role }: { request: RequestPageData; role:
         </Alert>
       )}
 
-      {nextStep && (
-        <Card component="section" aria-label="Next step">
-          <CardContent sx={{ p: { xs: 2, sm: 3 } }}>{nextStep}</CardContent>
-        </Card>
-      )}
+      <Box
+        sx={{
+          display: "grid",
+          gap: 3,
+          alignItems: "start",
+          gridTemplateColumns: { xs: "minmax(0, 1fr)", md: nextStep ? "minmax(0, 5fr) minmax(0, 7fr)" : "minmax(0, 1fr)" },
+        }}
+      >
+        {nextStep && (
+          <Card component="section" aria-label="Next step">
+            <CardContent sx={{ p: { xs: 2, sm: 3 } }}>{nextStep}</CardContent>
+          </Card>
+        )}
 
-      <Card component="section" aria-label="Details and papers">
-        <Tabs
-          value={shownTab}
-          onChange={(_, value: TabName) => setTab(value)}
-          variant="scrollable"
-          aria-label="Details and papers"
-          sx={{ borderBottom: 1, borderColor: "divider" }}
-        >
-          {details && <Tab value="details" label="Details" id="tab-details" aria-controls="panel" />}
-          <Tab value="papers" label="Email and papers" id="tab-papers" aria-controls="panel" />
-          {request.rules.length > 0 && <Tab value="rules" label="Company rules" id="tab-rules" aria-controls="panel" />}
-        </Tabs>
-        <CardContent id="panel" role="tabpanel" aria-labelledby={`tab-${shownTab}`} sx={{ p: { xs: 2, sm: 3 } }}>
-          {shownTab === "details" && details && <Details details={details} onSelect={setSelected} />}
-          {shownTab === "papers" && <Papers request={request} onSelect={setSelected} />}
-          {shownTab === "rules" && (
-            <>
-              <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                The app checks every rule. AI only matches the type of business.
-              </Typography>
-              <RuleList rules={request.rules} />
-            </>
-          )}
-        </CardContent>
-      </Card>
+        <Card component="section" aria-label="Details and papers">
+          <Tabs
+            value={shownTab}
+            onChange={(_, value: TabName) => setTab(value)}
+            variant="scrollable"
+            aria-label="Details and papers"
+            sx={{ borderBottom: 1, borderColor: "divider" }}
+          >
+            {details && <Tab value="details" label="Details" id="tab-details" aria-controls="panel" />}
+            <Tab value="papers" label="Email and papers" id="tab-papers" aria-controls="panel" />
+            {request.rules.length > 0 && <Tab value="rules" label="Company rules" id="tab-rules" aria-controls="panel" />}
+          </Tabs>
+          <CardContent id="panel" role="tabpanel" aria-labelledby={`tab-${shownTab}`} sx={{ p: { xs: 2, sm: 3 } }}>
+            {shownTab === "details" && details && <Details details={details} onSelect={setSelected} />}
+            {shownTab === "papers" && <Papers request={request} onSelect={setSelected} />}
+            {shownTab === "rules" && (
+              <>
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                  The app checks every rule. AI only matches the type of business.
+                </Typography>
+                <RuleList rules={request.rules} />
+              </>
+            )}
+          </CardContent>
+        </Card>
+      </Box>
 
       <SourceDrawer
         request={request}

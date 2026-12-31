@@ -22,7 +22,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <AppTheme>
             <Box sx={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
               <TopBar />
-              <Container component="main" maxWidth="md" sx={{ flex: 1, py: 4 }}>
+              <Container component="main" maxWidth="lg" sx={{ flex: 1, py: 4 }}>
                 {children}
               </Container>
               <Typography component="footer" variant="body2" align="center" sx={{ p: 2, color: "text.secondary" }}>

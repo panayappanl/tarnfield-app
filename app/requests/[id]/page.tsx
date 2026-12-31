@@ -1,4 +1,4 @@
-// The page for one request: what to do now, and below it the details and papers.
+// The page for one request: what to do now, next to the details and papers.
 
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import Button from "@mui/material/Button";
